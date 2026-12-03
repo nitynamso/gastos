@@ -44,6 +44,14 @@
   <preference name="AndroidInsecureFileModeEnabled" value="false" />
 
   <platform name="android">
+    <icon density="mdpi" src="resources/android/icon-48.png" />
+    <icon density="hdpi" src="resources/android/icon-72.png" />
+    <icon density="xhdpi" src="resources/android/icon-96.png" />
+    <icon density="xxhdpi" src="resources/android/icon-144.png" />
+    <icon density="xxxhdpi" src="resources/android/icon-192.png" />
+
+    <!-- Splash de Android 12+. El plugin cordova-plugin-splashscreen ya no
+         se usa: en cordova-android 12+ esto lo maneja el sistema. -->
     <preference name="AndroidWindowSplashScreenAnimatedIcon" value="resources/icon.png" />
     <preference name="AndroidWindowSplashScreenBackground" value="#0A0C10" />
   </platform>
