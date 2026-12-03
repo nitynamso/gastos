@@ -1,6 +1,6 @@
 /* Prueba de humo de la app completa: levanta un IndexedDB falso en memoria y
    renderiza las cuatro pantallas de verdad. Atrapa errores de plantilla,
-   de cÃ¡lculo y de integraciÃ³n sin necesitar navegador.
+   de cálculo y de integración sin necesitar navegador.
 
    Ejecutar:  node tests/app.test.mjs */
 
@@ -115,7 +115,7 @@ globalThis.IDBKeyRange = {
   only: (only) => ({ only })
 };
 
-/* ---------------- DOM mÃ­nimo ---------------- */
+/* ---------------- DOM mínimo ---------------- */
 
 const noop = () => {};
 globalThis.document = {
@@ -151,10 +151,10 @@ const analytics = await import('../js/screens/analytics.js');
 const settings = await import('../js/screens/settings.js');
 const { todayKey } = await import('../js/lib/dates.js');
 
-test('inicializa con categorÃ­as y cuentas base', async () => {
+test('inicializa con categorías y cuentas base', async () => {
   await store.init();
   assert.equal(store.state.ready, true);
-  assert.ok(store.state.cats.length >= 15, `categorÃ­as: ${store.state.cats.length}`);
+  assert.ok(store.state.cats.length >= 15, `categorías: ${store.state.cats.length}`);
   assert.ok(store.state.accounts.length >= 5, `cuentas: ${store.state.accounts.length}`);
   assert.equal(store.state.cats.filter((c) => c.kind === 'expense').length, 12);
   assert.equal(store.state.cats.filter((c) => c.kind === 'income').length, 6);
@@ -175,7 +175,7 @@ test('registra un gasto en Bs y congela la tasa', async () => {
   });
 
   assert.equal(tx.amountVes, 123456);
-  assert.equal(tx.amountUsd, 132); // â‰ˆ 1,32 $
+  assert.equal(tx.amountUsd, 132); // ≈ 1,32 $
   assert.equal(tx.rateUsed, rate);
   assert.equal(tx.month, todayKey().slice(0, 7));
   assert.equal(tx.deletedAt, null);
@@ -183,21 +183,21 @@ test('registra un gasto en Bs y congela la tasa', async () => {
   const again = await store.addTx({
     kind: 'expense', amountCents: 123456, currency: 'VES',
     rate: 1100, rateSource: 'binance', categoryId: 'c-food',
-    accountId: 'a-cash', note: 'otro dÃ­a', day: todayKey()
+    accountId: 'a-cash', note: 'otro día', day: todayKey()
   });
   // La tasa vieja no se toca aunque hoy valga otra.
   assert.equal(tx.rateUsed, rate);
   assert.notEqual(again.amountUsd, tx.amountUsd);
 });
 
-test('registra un ingreso en dÃ³lares', async () => {
+test('registra un ingreso en dólares', async () => {
   const tx = await store.addTx({
     kind: 'income', amountCents: 5000, currency: 'USD', rate: 1000,
     rateSource: 'bcv', categoryId: 'i-salary', accountId: 'a-bank',
     note: '', day: todayKey()
   });
   assert.equal(tx.amountUsd, 5000);
-  assert.equal(tx.amountVes, 5_000_000); // 50 $ Ã— 1.000
+  assert.equal(tx.amountVes, 5_000_000); // 50 $ × 1.000
   assert.equal(tx.kind, 'income');
 });
 
@@ -231,12 +231,12 @@ test('renderiza Movimientos', async () => {
   assert.ok(!out.html.includes('NaN'));
 });
 
-test('renderiza AnÃ¡lisis en los tres periodos y dos monedas', async () => {
+test('renderiza Análisis en los tres periodos y dos monedas', async () => {
   for (const period of ['day', 'month', 'year']) {
     for (const currency of ['VES', 'USD']) {
       analytics.setView({ period, currency });
       const out = await analytics.render();
-      assert.match(out.html, /chart-card/, `${period}/${currency} debe traer grÃ¡fica`);
+      assert.match(out.html, /chart-card/, `${period}/${currency} debe traer gráfica`);
       assert.ok(!out.html.includes('NaN'), `${period}/${currency} sin NaN`);
       assert.ok(!out.html.includes('undefined'), `${period}/${currency} sin undefined`);
     }
@@ -258,7 +258,7 @@ test('exporta un respaldo con la forma esperada', async () => {
   assert.ok(data.settings.onboarded !== undefined || data.settings !== null);
 });
 
-test('borrar es lÃ³gico: el movimiento desaparece de las listas', async () => {
+test('borrar es lógico: el movimiento desaparece de las listas', async () => {
   const all = await db.listTx({ start: '2000-01-01', end: '2099-12-31' });
   const victim = all[0];
   await db.deleteTx(victim.id);

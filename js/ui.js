@@ -9,7 +9,17 @@ export function esc(str) {
 }
 
 export function icon(name, cls = '') {
-  return `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  return `<svg class="ico ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+}
+
+/**
+ * Icono de categoría o cuenta.
+ * Acepta un nombre de icono ('food') o, por compatibilidad con datos viejos,
+ * un emoji de versiones anteriores que se dibuja como texto.
+ */
+export function glyph(value, cls = '') {
+  if (!value) return '';
+  return /^[\w-]+$/.test(value) ? icon(value, cls) : `<span class="${cls}">${esc(value)}</span>`;
 }
 
 export function money(cents, currency, opts = {}) {

@@ -5,7 +5,7 @@ import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, convert } from './lib/money.js';
 import { appendKey, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
-import { esc, icon, openSheet, toast, haptic, confirmSheet, money } from './ui.js';
+import { esc, icon, glyph, openSheet, toast, haptic, confirmSheet, money } from './ui.js';
 import * as R from './lib/rates.js';
 
 /* ---------- Imagen: compresión en cliente ---------- */
@@ -104,12 +104,12 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
     <div class="chips" style="margin-top:10px">
       <button class="chip" data-day="${todayKey(tz)}" aria-pressed="${draft.day === todayKey(tz)}">Hoy</button>
       <button class="chip" data-day="${addDays(todayKey(tz), -1)}" aria-pressed="${draft.day === addDays(todayKey(tz), -1)}">Ayer</button>
-      <label class="chip" style="cursor:pointer;position:relative;overflow:hidden">
+      <button class="chip" data-open-date aria-label="Elegir otra fecha">
         ${icon('calendar')} <span data-date-label>${esc(fmtLong(draft.day))}</span>
-        <input type="date" data-date value="${draft.day}" max="${todayKey(tz)}"
-               style="position:absolute;inset:0;opacity:0;width:100%;height:100%" aria-label="Otra fecha" />
-      </label>
+      </button>
     </div>
+    <input type="date" data-date value="${draft.day}" max="${todayKey(tz)}" tabindex="-1"
+           aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;border:0;padding:0" />
 
     <button class="capture-slot" data-cap-toggle style="margin-top:12px">
       <span class="ph">${icon('camera')}</span>
@@ -123,7 +123,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
       <div class="field">
         <label class="field-label" for="tx-account">Cuenta</label>
         <select class="select" id="tx-account" data-account>
-          ${state.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === draft.accountId ? 'selected' : ''}>${esc(a.icon)} ${esc(a.name)}</option>`).join('')}
+          ${state.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === draft.accountId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
         </select>
       </div>
       <div class="field">
@@ -168,7 +168,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         if (!list.some((c) => c.id === draft.categoryId)) draft.categoryId = list[0]?.id;
         chipsEl.innerHTML = list.map((c) => `
           <button class="chip" data-cat="${esc(c.id)}" aria-pressed="${c.id === draft.categoryId}">
-            <span>${c.icon}</span>${esc(c.name)}
+            <span>${glyph(c.icon)}</span>${esc(c.name)}
           </button>`).join('');
       }
 
@@ -244,6 +244,11 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
           return;
         }
 
+        if (e.target.closest('[data-open-date]')) {
+          openDatePicker();
+          return;
+        }
+
         const dayBtn = e.target.closest('[data-day]');
         if (dayBtn) {
           draft.day = dayBtn.dataset.day;
@@ -293,6 +298,18 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
           await save();
         }
       });
+
+      /** Abre el selector nativo del sistema sin mostrar el control. */
+      function openDatePicker() {
+        try {
+          if (typeof dateInput.showPicker === 'function') {
+            dateInput.showPicker();
+            return;
+          }
+        } catch (_) { /* algunos navegadores lo bloquean */ }
+        dateInput.focus();
+        dateInput.click();
+      }
 
       dateInput.addEventListener('change', async () => {
         if (!dateInput.value) return;
@@ -416,7 +433,7 @@ export async function openTxDetail(tx) {
     title: 'Detalle',
     body: `
       <div style="text-align:center;padding:6px 0 16px">
-        <div class="tx-ico" style="width:56px;height:56px;font-size:26px;margin:0 auto 10px;background:${c.color}1a;border-color:${c.color}33">${c.icon}</div>
+        <div class="tx-ico lg" style="width:56px;height:56px;margin:0 auto 10px;background:${c.color}1a;border-color:${c.color}33">${glyph(c.icon)}</div>
         <div class="num" style="font-size:30px;font-weight:720;letter-spacing:-.04em;color:${tx.kind === 'income' ? 'var(--income)' : 'var(--text)'}">
           ${tx.kind === 'income' ? '+' : '−'}${fmtVes(tx.amountVes)}
         </div>
@@ -425,10 +442,10 @@ export async function openTxDetail(tx) {
       </div>
 
       <div class="settings-group">
-        <div class="set-row"><span class="ic">${c.icon}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">Categoría</span></span></div>
-        <div class="set-row"><span class="ic">${a.icon}</span><span class="grow"><span class="t">${esc(a.name)}</span><span class="s">Cuenta</span></span></div>
-        <div class="set-row"><span class="ic">📅</span><span class="grow"><span class="t">${esc(fmtLong(tx.day))}</span><span class="s">${esc(relativeDay(tx.day))}</span></span></div>
-        ${tx.note ? `<div class="set-row"><span class="ic">📝</span><span class="grow"><span class="t" style="white-space:normal">${esc(tx.note)}</span><span class="s">Nota</span></span></div>` : ''}
+        <div class="set-row"><span class="ic">${glyph(c.icon)}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">Categoría</span></span></div>
+        <div class="set-row"><span class="ic">${glyph(a.icon)}</span><span class="grow"><span class="t">${esc(a.name)}</span><span class="s">Cuenta</span></span></div>
+        <div class="set-row"><span class="ic">${icon('calendar')}</span><span class="grow"><span class="t">${esc(fmtLong(tx.day))}</span><span class="s">${esc(relativeDay(tx.day))}</span></span></div>
+        ${tx.note ? `<div class="set-row"><span class="ic">${icon('note')}</span><span class="grow"><span class="t" style="white-space:normal">${esc(tx.note)}</span><span class="s">Nota</span></span></div>` : ''}
       </div>
 
       ${objectUrl ? `
@@ -491,7 +508,7 @@ export async function openRateSheet() {
         <input class="input num" id="r-bin" data-bin inputmode="decimal" placeholder="0,00" value="${esc(fmtRateInput(st.binance))}" />
       </div>
 
-      ${st.spreadPct ? `<div class="dim" style="font-size:12px;margin-top:8px">Brecha BCV ↔ Binance: <b style="color:var(--text-2)">${st.spreadPct.toFixed(1)}%</b></div>` : ''}
+      ${st.spreadPct ? `<div class="dim" style="font-size:12px;margin-top:8px">Brecha BCV / Binance: <b style="color:var(--text-2)">${st.spreadPct.toFixed(1)}%</b></div>` : ''}
 
       <div class="settings-group" style="margin-top:16px">
         <div class="set-row" data-refresh-rows>
@@ -500,7 +517,7 @@ export async function openRateSheet() {
           <span class="s">${st.fetchedAt ? `Última: ${esc(R.ageLabel(st.fetchedAt))}` : 'Sin datos todavía'}</span></span>
         </div>
         <div class="set-row">
-          <span class="ic">🗓️</span>
+          <span class="ic">${icon('calendar')}</span>
           <span class="grow"><span class="t">Tasas guardadas</span><span class="s">${coverage.count} día(s)${coverage.from ? ` · desde ${esc(coverage.from)}` : ''}</span></span>
         </div>
       </div>

@@ -4,7 +4,7 @@ import { state, sum, groupByDay, cat } from '../store.js';
 import { db } from '../lib/db.js';
 import { todayKey, monthKeyOf, monthName, daysInMonth, dayNum, relativeDayLong } from '../lib/dates.js';
 import { centsToDisplay, fmtVes, fmtUsd, fmtRate, divRound, fmtCompact } from '../lib/money.js';
-import { esc, icon, signedVes } from '../ui.js';
+import { esc, icon, glyph, signedVes } from '../ui.js';
 import * as R from '../lib/rates.js';
 
 function txRow(tx) {
@@ -12,7 +12,7 @@ function txRow(tx) {
   const isIn = tx.kind === 'income';
   return `
     <button class="tx ${tx.hasShot ? 'clip' : ''}" data-act="open-tx" data-id="${esc(tx.id)}">
-      <span class="tx-ico" style="background:${c.color}1a;border-color:${c.color}33">${c.icon}</span>
+      <span class="tx-ico" style="background:${c.color}1a;border-color:${c.color}33">${glyph(c.icon)}</span>
       <span class="tx-main">
         <span class="tx-cat">${esc(c.name)}</span>
         <span class="tx-meta">
@@ -115,7 +115,7 @@ export async function render() {
         ${todayTx.length
           ? `<div class="tx-list">${groupByDay(todayTx).map(([day, list]) => list.map(txRow).join('')).join('')}</div>`
           : `<div class="card pad empty" style="padding:26px 20px">
-               <div class="empty-ico">🌤️</div>
+               <div class="empty-ico">${icon('sun', 'ico-lg')}</div>
                <h3>Todavía no registras nada hoy</h3>
                <p>Gasta 3 toques y llevas el día al día.</p>
                <button class="btn btn-primary btn-sm" style="margin-top:14px" data-act="open-add">Registrar ahora</button>
@@ -136,7 +136,7 @@ export async function render() {
       ${totals.count > 0 ? `
       <section class="sec">
         <div class="insight">
-          <span class="ic">📈</span>
+          <span class="ic">${icon('trend')}</span>
           <p>Al ritmo actual cerrarías ${esc(monthName(month, true))} con <strong>${fmtVes(projection)}</strong>
           (${fmtUsd(Math.round(projection / (effRate || 1)))}). Faltan ${dim - elapsed} días.</p>
         </div>

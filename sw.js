@@ -2,7 +2,7 @@
    Estrategia: shell siempre disponible offline (cache-first + revalidación en
    segundo plano). Las tasas van network-first con fallback a la última copia. */
 
-const VERSION = 'v1.1.0';
+const VERSION = 'v1.2.0';
 const SHELL = `cuanto-shell-${VERSION}`;
 const RUNTIME = `cuanto-rt-${VERSION}`;
 

@@ -82,7 +82,7 @@ async function render() {
   } catch (err) {
     console.error('[render]', err);
     view.innerHTML = `<div class="screen" style="padding-top:60px">
-      <div class="empty"><div class="empty-ico">😵</div><h3>Algo se rompió</h3>
+      <div class="empty"><div class="empty-ico">${icon('alert', 'ico-lg')}</div><h3>Algo se rompió</h3>
       <p>${String(err?.message || err)}</p>
       <button class="btn btn-sm" style="margin-top:14px" data-act="hard-reload">Recargar</button></div></div>`;
   } finally {
@@ -174,7 +174,7 @@ async function boot() {
     console.error('[init]', err);
     window.__cuantoReady = true;
     app.innerHTML = `<div class="screen" style="padding-top:50px"><div class="empty">
-      <div class="empty-ico">⚠️</div><h3>No se pudo abrir la base local</h3>
+      <div class="empty-ico">${icon('alert', 'ico-lg')}</div><h3>No se pudo abrir la base local</h3>
       <p>${String(err?.message || err)}</p></div></div>`;
     return;
   }

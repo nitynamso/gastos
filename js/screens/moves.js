@@ -4,7 +4,7 @@ import { state, sum, groupByDay, cat, account } from '../store.js';
 import { db } from '../lib/db.js';
 import { todayKey, monthKeyOf, monthName, monthRange, relativeDay, weekdayOf, addMonths } from '../lib/dates.js';
 import { fmtVes, fmtUsd } from '../lib/money.js';
-import { esc, icon, signedVes } from '../ui.js';
+import { esc, icon, glyph, signedVes } from '../ui.js';
 import { refresh } from '../router.js';
 
 const ui = { month: null, kind: 'all', q: '' };
@@ -116,7 +116,7 @@ function filterList(list) {
 function paint(groups, filtered, shown) {
   if (!filtered.length) {
     return `<div class="card pad empty">
-      <div class="empty-ico">🔍</div>
+      <div class="empty-ico">${icon('search', 'ico-lg')}</div>
       <h3>Sin movimientos</h3>
       <p>${ui.q ? `No encontramos nada con «${esc(ui.q)}».` : 'En este mes todavía no registras nada.'}</p>
     </div>`;
@@ -146,9 +146,9 @@ function txRow(tx) {
   const isIn = tx.kind === 'income';
   return `
     <button class="tx" data-act="open-tx" data-id="${esc(tx.id)}">
-      <span class="tx-ico" style="background:${c.color}1a;border-color:${c.color}33">${c.icon}</span>
+      <span class="tx-ico" style="background:${c.color}1a;border-color:${c.color}33">${glyph(c.icon)}</span>
       <span class="tx-main">
-        <span class="tx-cat">${esc(c.name)}${tx.hasShot ? ` <span style="font-size:10px;opacity:.6">📎</span>` : ''}</span>
+        <span class="tx-cat">${esc(c.name)}${tx.hasShot ? ` <span style="opacity:.55;display:inline-flex;vertical-align:-2px">${icon('camera', 'ico-sm')}</span>` : ''}</span>
         <span class="tx-meta">${esc(tx.note || a.name)}</span>
       </span>
       <span class="tx-amt">

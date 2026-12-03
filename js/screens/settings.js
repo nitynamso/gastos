@@ -2,7 +2,7 @@
 
 import { state, saveSettings, cat, catsOf } from '../store.js';
 import { db, uid } from '../lib/db.js';
-import { esc, icon, toast, openSheet, confirmSheet, download, stamp, haptic } from '../ui.js';
+import { esc, icon, glyph, toast, openSheet, confirmSheet, download, stamp, haptic } from '../ui.js';
 import * as R from '../lib/rates.js';
 import { refresh } from '../router.js';
 
@@ -62,7 +62,7 @@ export async function render() {
         <div class="sec-head"><span class="sec-title">Tasas</span></div>
         <div class="settings-group">
           <button class="set-row" data-act="open-rate">
-            <span class="ic">💱</span>
+            <span class="ic">${icon('swap')}</span>
             <span class="grow">
               <span class="t">Tasa del día</span>
               <span class="s">BCV ${R.state.bcv ? R.state.bcv.toFixed(2).replace('.', ',') : '—'} · Binance ${R.state.binance ? R.state.binance.toFixed(2).replace('.', ',') : '—'}</span>
@@ -71,7 +71,7 @@ export async function render() {
             ${icon('chevron', 'chev')}
           </button>
           <button class="set-row" data-act="refresh-rates">
-            <span class="ic">🔄</span>
+            <span class="ic">${icon('refresh')}</span>
             <span class="grow"><span class="t">Actualizar ahora</span><span class="s">${coverage.count} día(s) de tasas guardadas</span></span>
           </button>
         </div>
@@ -81,12 +81,12 @@ export async function render() {
         <div class="sec-head"><span class="sec-title">Organización</span></div>
         <div class="settings-group">
           <button class="set-row" data-act="open-cats">
-            <span class="ic">🏷️</span>
+            <span class="ic">${icon('tag')}</span>
             <span class="grow"><span class="t">Categorías</span><span class="s">${counts.expense} de gasto · ${counts.income} de ingreso</span></span>
             ${icon('chevron', 'chev')}
           </button>
           <button class="set-row" data-act="open-accounts">
-            <span class="ic">👛</span>
+            <span class="ic">${icon('wallet')}</span>
             <span class="grow"><span class="t">Cuentas</span><span class="s">${state.accounts.length} cuentas</span></span>
             ${icon('chevron', 'chev')}
           </button>
@@ -97,31 +97,36 @@ export async function render() {
         <div class="sec-head"><span class="sec-title">Tus datos</span></div>
         <div class="settings-group">
           <button class="set-row" data-act="export-json">
-            <span class="ic">💾</span>
+            <span class="ic">${icon('download')}</span>
             <span class="grow"><span class="t">Respaldar todo</span><span class="s">Archivo JSON con movimientos, tasas y ajustes</span></span>
           </button>
           <button class="set-row" data-act="export-csv">
-            <span class="ic">📄</span>
+            <span class="ic">${icon('file')}</span>
             <span class="grow"><span class="t">Exportar a Excel/CSV</span><span class="s">Compatible con Google Sheets y Excel</span></span>
           </button>
           <button class="set-row" data-act="import">
-            <span class="ic">📥</span>
+            <span class="ic">${icon('upload')}</span>
             <span class="grow"><span class="t">Restaurar respaldo</span><span class="s">Reemplaza lo que haya con el archivo</span></span>
           </button>
           <input type="file" accept="application/json,.json" data-file hidden />
         </div>
-        <p class="dim" style="font-size:11.5px;line-height:1.5;margin-top:9px;padding:0 4px">
-          ${p?.persisted
-            ? '✅ Almacenamiento protegido: el navegador no borrará tus datos automáticamente.'
-            : '⚠️ El navegador puede borrar los datos si se queda sin espacio. Haz respaldos de vez en cuando.'}
-          ${p?.usage ? `<br>Usando ${(p.usage / 1048576).toFixed(1)} MB${p.quota ? ` de ${(p.quota / 1073741824).toFixed(1)} GB` : ''}.` : ''}
+        <p class="dim" style="font-size:11.5px;line-height:1.5;margin-top:9px;padding:0 4px;display:flex;gap:6px;align-items:flex-start">
+          <span style="flex:none;color:${p?.persisted ? 'var(--income)' : 'var(--warn)'};display:flex;margin-top:1px">
+            ${icon(p?.persisted ? 'check' : 'alert', 'ico-sm')}
+          </span>
+          <span>
+            ${p?.persisted
+              ? 'Almacenamiento protegido: el navegador no borrará tus datos automáticamente.'
+              : 'El navegador puede borrar los datos si se queda sin espacio. Haz respaldos de vez en cuando.'}
+            ${p?.usage ? `<br>Usando ${(p.usage / 1048576).toFixed(1)} MB${p.quota ? ` de ${(p.quota / 1073741824).toFixed(1)} GB` : ''}.` : ''}
+          </span>
         </p>
       </section>
 
       <section class="sec">
         <div class="settings-group">
           <button class="set-row" data-act="wipe">
-            <span class="ic">🗑️</span>
+            <span class="ic">${icon('trash')}</span>
             <span class="grow"><span class="t" style="color:var(--expense)">Borrar todos los datos</span><span class="s">Empieza de cero en este dispositivo</span></span>
           </button>
         </div>
@@ -207,7 +212,15 @@ export async function exportCsv() {
 
 /* ---------- Categorías ---------- */
 
-const EMOJIS = ['🍔','🛒','🛵','🚌','⛽','💡','💊','🍻','🍫','📺','🏠','👕','📱','🎮','✈️','🎓','🐾','🎁','💼','🧑‍💻','🏷️','💸','📦','➕','🚬','🎲','💅','🏋️','🧾','🌮'];
+const EMOJIS = ['food','cart','bag','bus','fuel','bolt','pill','glass','candy','tv','house','box','briefcase','laptop','tag','send','gift','plus-circle','cash','bank','phone','card','globe','coin','wallet','camera','note','clock','sun','leaf'];
+
+function iconPicker(picked) {
+  return `
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px">
+      ${EMOJIS.map((name) => `<button class="chip" data-em="${name}" aria-pressed="${name === picked}"
+         style="height:44px;justify-content:center;padding:0" aria-label="${name}">${icon(name)}</button>`).join('')}
+    </div>`;
+}
 
 export function openCategoriesSheet() {
   openSheet({
@@ -229,7 +242,7 @@ export function openCategoriesSheet() {
         list.innerHTML = `<div class="settings-group">
           ${catsOf(kind).map((c) => `
             <div class="set-row" style="padding:10px 14px">
-              <span class="ic" style="background:${c.color}1a">${c.icon}</span>
+              <span class="ic" style="background:${c.color}1a">${glyph(c.icon)}</span>
               <span class="grow"><span class="t">${esc(c.name)}</span></span>
               ${c.system ? '<span class="dim" style="font-size:10.5px">base</span>'
                 : `<button class="icon-btn sm ghost" data-del="${esc(c.id)}" aria-label="Borrar">${icon('close')}</button>`}
@@ -264,7 +277,7 @@ export function openCategoriesSheet() {
 }
 
 function addCategoryFlow(kind, done) {
-  let picked = '📦';
+  let picked = 'box';
   openSheet({
     title: 'Nueva categoría',
     body: `
@@ -274,10 +287,7 @@ function addCategoryFlow(kind, done) {
       </div>
       <div class="field">
         <span class="field-label">Ícono</span>
-        <div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px">
-          ${EMOJIS.map((em) => `<button class="chip" data-em="${em}" aria-pressed="${em === picked}"
-             style="height:38px;justify-content:center;padding:0;font-size:17px">${em}</button>`).join('')}
-        </div>
+        ${iconPicker(picked)}
       </div>
       <div style="height:10px"></div>
     `,
@@ -324,7 +334,7 @@ export function openAccountsSheet() {
     body: `<div class="settings-group">
       ${state.accounts.map((a) => `
         <div class="set-row">
-          <span class="ic">${a.icon}</span>
+          <span class="ic">${glyph(a.icon)}</span>
           <span class="grow"><span class="t">${esc(a.name)}</span></span>
           ${a.system ? '<span class="dim" style="font-size:10.5px">base</span>'
             : `<button class="icon-btn sm ghost" data-del="${esc(a.id)}">${icon('close')}</button>`}
@@ -357,14 +367,12 @@ export function openAccountsSheet() {
           </div>
           <div class="field">
             <span class="field-label">Ícono</span>
-            <div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px">
-              ${['💵','🏦','📱','💳','🇺🇸','🪙','🏧','👛'].map((em, i) => `<button class="chip" data-em="${em}" aria-pressed="${i === 3}" style="height:38px;justify-content:center;padding:0;font-size:17px">${em}</button>`).join('')}
-            </div>
+            ${iconPicker('card')}
           </div>
           <div style="height:10px"></div>`,
           foot: `<button class="btn btn-primary btn-block" data-save>Crear cuenta</button>`,
           onMount(sheetRoot, sheetApi) {
-            let picked = '💳';
+            let picked = 'card';
             sheetRoot.addEventListener('click', (e) => {
               const em = e.target.closest('[data-em]');
               if (em) {

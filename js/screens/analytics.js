@@ -7,7 +7,7 @@ import {
   weekdayOf, fmtDayMonth, fmtLong, diffDays
 } from '../lib/dates.js';
 import { fmtCompact, divRound } from '../lib/money.js';
-import { esc, money } from '../ui.js';
+import { esc, money, icon, glyph } from '../ui.js';
 import { barChart, donut, heatmap } from '../charts.js';
 import { refresh } from '../router.js';
 
@@ -211,7 +211,7 @@ export async function render() {
                   <span class="rank-n">${i + 1}</span>
                   <span class="rank-bar">
                     <span class="rank-top">
-                      <span>${c.icon} ${esc(c.name)}</span>
+                      <span>${glyph(c.icon)} ${esc(c.name)}</span>
                       <span class="num">${money(r.v, cy)}</span>
                     </span>
                     <span class="rank-track"><span class="rank-fill" style="width:${(pct * 100).toFixed(1)}%;background:${c.color}"></span></span>
@@ -220,7 +220,7 @@ export async function render() {
                 </div>`;
               }).join('')}
             </div>
-          ` : `<div class="empty" style="padding:18px 0"><div class="empty-ico">🍃</div><p>Sin gastos en este periodo.</p></div>`}
+          ` : `<div class="empty" style="padding:18px 0"><div class="empty-ico">${icon('leaf', 'ico-lg')}</div><p>Sin gastos en este periodo.</p></div>`}
         </div>
       </section>
 
@@ -257,7 +257,7 @@ export async function render() {
       ${insights.length ? `
       <section class="sec">
         <div class="sec-head"><span class="sec-title">Lo que dicen tus números</span></div>
-        ${insights.map((i) => `<div class="insight"><span class="ic">${i.icon}</span><p>${i.html}</p></div>`).join('')}
+        ${insights.map((i) => `<div class="insight"><span class="ic">${icon(i.icon)}</span><p>${i.html}</p></div>`).join('')}
       </section>` : ''}
 
       <div style="height:10px"></div>
@@ -339,12 +339,12 @@ function buildInsights({ inRange, inPrev, val, totalExp, prevExp, catRows, total
     const dUsd = (usdNow - usdPrev) / usdPrev;
     if (dVes > 0.08 && dUsd < 0.02 && Math.abs(dVes - dUsd) > 0.1) {
       out.push({
-        icon: '💡',
+        icon: 'spark',
         html: `En bolívares gastaste <strong>${(dVes * 100).toFixed(0)}% más</strong>, pero en dólares <strong>${(dUsd * 100).toFixed(0)}%</strong>. Ese aumento es inflación, no un cambio en tu estilo de vida.`
       });
     } else if (dUsd > 0.15) {
       out.push({
-        icon: '⚠️',
+        icon: 'alert',
         html: `Tu gasto real subió <strong>${(dUsd * 100).toFixed(0)}%</strong> en dólares. Esto sí es consumo nuevo, no inflación.`
       });
     }
@@ -355,7 +355,7 @@ function buildInsights({ inRange, inPrev, val, totalExp, prevExp, catRows, total
     const share = top3.reduce((a, r) => a + r.v, 0) / (totalCur || 1);
     if (share > 0.55) {
       out.push({
-        icon: '🎯',
+        icon: 'target',
         html: `Tus 3 categorías top (<strong>${top3.map((r) => esc(cat(r.id).name)).join(', ')}</strong>) se llevan el <strong>${Math.round(share * 100)}%</strong> del gasto. Ahí está la fuga.`
       });
     }
@@ -364,7 +364,7 @@ function buildInsights({ inRange, inPrev, val, totalExp, prevExp, catRows, total
   if (topDays.length) {
     const [day, v] = topDays[0];
     out.push({
-      icon: '📅',
+      icon: 'calendar',
       html: `Tu día más caro fue el <strong>${esc(weekdayOf(day))} ${esc(fmtLong(day))}</strong> con <strong>${money(v, cy)}</strong>.`
     });
   }
@@ -375,7 +375,7 @@ function buildInsights({ inRange, inPrev, val, totalExp, prevExp, catRows, total
     if (max > dowAvg * 1.3) {
       const names = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
       out.push({
-        icon: '📊',
+        icon: 'chart',
         html: `Los <strong>${names[idx]}s</strong> gastas ${Math.round((max / dowAvg - 1) * 100)}% más que un día promedio. Ojo con los planes de fin de semana.`
       });
     }
@@ -389,7 +389,7 @@ function buildInsights({ inRange, inPrev, val, totalExp, prevExp, catRows, total
     while (!days.has(d) && streak < 30) { streak++; d = addDays(d, -1); }
     if (streak >= 3) {
       out.push({
-        icon: '🕳️',
+        icon: 'clock',
         html: `Llevas <strong>${streak} días</strong> sin registrar nada. Los olvidos son la fuga invisible.`
       });
     }

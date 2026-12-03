@@ -15,9 +15,9 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "icons")
 os.makedirs(OUT, exist_ok=True)
 
 BG = (10, 12, 16)
-GOLD_TOP = (255, 217, 128)
-GOLD_BOTTOM = (245, 196, 81)
-INK = (26, 20, 5)
+ACCENT_TOP = (125, 235, 250)
+ACCENT_BOTTOM = (34, 211, 238)
+INK = (4, 33, 42)
 FONT_PATH = r"C:\Windows\Fonts\arialbd.ttf"
 
 
@@ -56,7 +56,7 @@ def build(size, pad_ratio=0.0, radius_ratio=0.235, bg=BG):
     img = Image.alpha_composite(img, shadow)
 
     coin = Image.new("RGBA", (inner, inner), (0, 0, 0, 0))
-    coin.paste(vertical_gradient(inner, GOLD_TOP, GOLD_BOTTOM), (0, 0))
+    coin.paste(vertical_gradient(inner, ACCENT_TOP, ACCENT_BOTTOM), (0, 0))
     coin.putalpha(rounded_mask(inner, radius))
 
     # Brillo: degradado suave que se desvanece hacia la mitad.

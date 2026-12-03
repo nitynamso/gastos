@@ -92,4 +92,4 @@ que sí aplican y marca los que no, para no copiar código que aquí no corre.
 - Lista virtualizada para miles de movimientos.
 - Transición compartida entre la fila y el detalle (container transform).
 - Barra superior que colapsa al hacer scroll (large top app bar de M3).
-- Selector de acento con 4 paletas derivadas del dorado.
+- Selector de acento con 4 paletas derivadas del celeste.

@@ -20,33 +20,53 @@ export const DEFAULT_SETTINGS = {
 const PALETTE = ['#FF7A6B','#F5C451','#46D68C','#7C9BFF','#C084FC','#F472B6','#38BDF8','#FB923C','#A3E635','#94A3B8'];
 
 export const SEED_CATEGORIES = [
-  { id: 'c-food',    name: 'Comida',        icon: '🍔', color: '#FF7A6B', kind: 'expense', system: true, sort: 1 },
-  { id: 'c-market',  name: 'Mercado',       icon: '🛒', color: '#46D68C', kind: 'expense', system: true, sort: 2 },
-  { id: 'c-delivery',name: 'Delivery',      icon: '🛵', color: '#FB923C', kind: 'expense', system: true, sort: 3 },
-  { id: 'c-transport',name:'Transporte',    icon: '🚌', color: '#7C9BFF', kind: 'expense', system: true, sort: 4 },
-  { id: 'c-gas',     name: 'Gasolina',      icon: '⛽', color: '#F5C451', kind: 'expense', system: true, sort: 5 },
-  { id: 'c-services',name: 'Servicios',     icon: '💡', color: '#C084FC', kind: 'expense', system: true, sort: 6 },
-  { id: 'c-health',  name: 'Salud',         icon: '💊', color: '#38BDF8', kind: 'expense', system: true, sort: 7 },
-  { id: 'c-fun',     name: 'Salidas',       icon: '🍻', color: '#F472B6', kind: 'expense', system: true, sort: 8 },
-  { id: 'c-cravings',name: 'Antojos',       icon: '🍫', color: '#A3E635', kind: 'expense', system: true, sort: 9 },
-  { id: 'c-subs',    name: 'Suscripciones', icon: '📺', color: '#94A3B8', kind: 'expense', system: true, sort: 10 },
-  { id: 'c-home',    name: 'Casa',          icon: '🏠', color: '#FFB454', kind: 'expense', system: true, sort: 11 },
-  { id: 'c-other',   name: 'Otros',         icon: '📦', color: '#6C7A8E', kind: 'expense', system: true, sort: 99 },
-  { id: 'i-salary',  name: 'Sueldo',        icon: '💼', color: '#46D68C', kind: 'income',  system: true, sort: 1 },
-  { id: 'i-free',    name: 'Freelance',     icon: '🧑‍💻', color: '#7C9BFF', kind: 'income', system: true, sort: 2 },
-  { id: 'i-sale',    name: 'Venta',         icon: '🏷️', color: '#F5C451', kind: 'income', system: true, sort: 3 },
-  { id: 'i-remit',   name: 'Remesa',        icon: '💸', color: '#38BDF8', kind: 'income', system: true, sort: 4 },
-  { id: 'i-gift',    name: 'Regalo',        icon: '🎁', color: '#F472B6', kind: 'income', system: true, sort: 5 },
-  { id: 'i-other',   name: 'Otros ingresos',icon: '➕', color: '#94A3B8', kind: 'income', system: true, sort: 99 }
+  { id: 'c-food',    name: 'Comida',        icon: 'food',      color: '#FF7A6B', kind: 'expense', system: true, sort: 1 },
+  { id: 'c-market',  name: 'Mercado',       icon: 'cart',      color: '#46D68C', kind: 'expense', system: true, sort: 2 },
+  { id: 'c-delivery',name: 'Delivery',      icon: 'bag',       color: '#FB923C', kind: 'expense', system: true, sort: 3 },
+  { id: 'c-transport',name:'Transporte',    icon: 'bus',       color: '#7C9BFF', kind: 'expense', system: true, sort: 4 },
+  { id: 'c-gas',     name: 'Gasolina',      icon: 'fuel',      color: '#F5C451', kind: 'expense', system: true, sort: 5 },
+  { id: 'c-services',name: 'Servicios',     icon: 'bolt',      color: '#C084FC', kind: 'expense', system: true, sort: 6 },
+  { id: 'c-health',  name: 'Salud',         icon: 'pill',      color: '#38BDF8', kind: 'expense', system: true, sort: 7 },
+  { id: 'c-fun',     name: 'Salidas',       icon: 'glass',     color: '#F472B6', kind: 'expense', system: true, sort: 8 },
+  { id: 'c-cravings',name: 'Antojos',       icon: 'candy',     color: '#A3E635', kind: 'expense', system: true, sort: 9 },
+  { id: 'c-subs',    name: 'Suscripciones', icon: 'tv',        color: '#94A3B8', kind: 'expense', system: true, sort: 10 },
+  { id: 'c-home',    name: 'Casa',          icon: 'house',     color: '#FFB454', kind: 'expense', system: true, sort: 11 },
+  { id: 'c-other',   name: 'Otros',         icon: 'box',       color: '#6C7A8E', kind: 'expense', system: true, sort: 99 },
+  { id: 'i-salary',  name: 'Sueldo',        icon: 'briefcase', color: '#46D68C', kind: 'income',  system: true, sort: 1 },
+  { id: 'i-free',    name: 'Freelance',     icon: 'laptop',    color: '#7C9BFF', kind: 'income',  system: true, sort: 2 },
+  { id: 'i-sale',    name: 'Venta',         icon: 'tag',       color: '#F5C451', kind: 'income',  system: true, sort: 3 },
+  { id: 'i-remit',   name: 'Remesa',        icon: 'send',      color: '#38BDF8', kind: 'income',  system: true, sort: 4 },
+  { id: 'i-gift',    name: 'Regalo',        icon: 'gift',      color: '#F472B6', kind: 'income',  system: true, sort: 5 },
+  { id: 'i-other',   name: 'Otros ingresos',icon: 'plus-circle', color: '#94A3B8', kind: 'income', system: true, sort: 99 }
 ];
 
 export const SEED_ACCOUNTS = [
-  { id: 'a-cash',  name: 'Efectivo',   icon: '💵', system: true },
-  { id: 'a-bank',  name: 'Banco',      icon: '🏦', system: true },
-  { id: 'a-pago',  name: 'Pago móvil', icon: '📱', system: true },
-  { id: 'a-zelle', name: 'Zelle',      icon: '🇺🇸', system: true },
-  { id: 'a-usdt',  name: 'Binance',    icon: '🪙', system: true }
+  { id: 'a-cash',  name: 'Efectivo',   icon: 'cash',  system: true },
+  { id: 'a-bank',  name: 'Banco',      icon: 'bank',  system: true },
+  { id: 'a-pago',  name: 'Pago móvil', icon: 'phone', system: true },
+  { id: 'a-zelle', name: 'Zelle',      icon: 'globe', system: true },
+  { id: 'a-usdt',  name: 'Binance',    icon: 'coin',  system: true }
 ];
+
+/** Iconos con los que nació cada categoría/cuenta (para migrar emojis viejos). */
+const SEED_ICONS = Object.fromEntries(
+  [...SEED_CATEGORIES, ...SEED_ACCOUNTS].map((x) => [x.id, x.icon])
+);
+
+const isIconName = (v) => typeof v === 'string' && /^[\w-]+$/.test(v);
+
+/** Convierte los emojis de versiones anteriores a nombres de icono. */
+function migrateIcons(list) {
+  let changed = false;
+  for (const item of list) {
+    const target = SEED_ICONS[item.id];
+    if (target && !isIconName(item.icon)) {
+      item.icon = target;
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 export const state = {
   ready: false,
@@ -81,10 +101,14 @@ export async function init() {
   if (!cats.length) {
     cats = SEED_CATEGORIES.map((c) => ({ ...c, createdAt: Date.now() }));
     await db.bulkPut('cats', cats, true);
+  } else if (migrateIcons(cats)) {
+    await db.bulkPut('cats', cats, true);
   }
   let accounts = await db.all('accounts');
   if (!accounts.length) {
     accounts = SEED_ACCOUNTS.map((a) => ({ ...a, createdAt: Date.now() }));
+    await db.bulkPut('accounts', accounts, true);
+  } else if (migrateIcons(accounts)) {
     await db.bulkPut('accounts', accounts, true);
   }
 
@@ -116,11 +140,11 @@ export function applyTheme(theme) {
 }
 
 export function cat(id) {
-  return state.cats.find((c) => c.id === id) || { id, name: 'Sin categoría', icon: '❓', color: '#6C7A8E' };
+  return state.cats.find((c) => c.id === id) || { id, name: 'Sin categoría', icon: 'box', color: '#6C7A8E' };
 }
 
 export function account(id) {
-  return state.accounts.find((a) => a.id === id) || { id, name: '—', icon: '•' };
+  return state.accounts.find((a) => a.id === id) || { id, name: '—', icon: 'card' };
 }
 
 export function catsOf(kind) {

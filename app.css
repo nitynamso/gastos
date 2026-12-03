@@ -6,7 +6,8 @@
 /* ---------- 1. Tokens ---------- */
 :root {
   --bg: #0A0C10;
-  --bg-glow-1: rgba(245, 196, 81, .07);
+  --accent-rgb: 34, 211, 238;
+  --bg-glow-1: rgba(34, 211, 238, .10);
   --bg-glow-2: rgba(108, 140, 255, .06);
   --surface: #131821;
   --surface-2: #1A212C;
@@ -18,10 +19,10 @@
   --text-2: #A4B1C3;
   --text-3: #6C7A8E;
 
-  --accent: #F5C451;
-  --accent-2: #FFD980;
-  --accent-ink: #1A1405;
-  --accent-soft: rgba(245, 196, 81, .13);
+  --accent: #22D3EE;
+  --accent-2: #7DEBFA;
+  --accent-ink: #04212A;
+  --accent-soft: rgba(34, 211, 238, .14);
 
   --expense: #FF7A6B;
   --expense-soft: rgba(255, 122, 107, .13);
@@ -69,7 +70,8 @@
 
 [data-theme="light"] {
   --bg: #F4F6FA;
-  --bg-glow-1: rgba(245, 196, 81, .16);
+  --accent-rgb: 8, 145, 168;
+  --bg-glow-1: rgba(8, 145, 168, .10);
   --bg-glow-2: rgba(108, 140, 255, .10);
   --surface: #FFFFFF;
   --surface-2: #F2F5FA;
@@ -79,10 +81,10 @@
   --text: #0E141C;
   --text-2: #566274;
   --text-3: #8A97A8;
-  --accent: #D79E1B;
-  --accent-2: #B98410;
+  --accent: #0891A8;
+  --accent-2: #0BAECB;
   --accent-ink: #FFFFFF;
-  --accent-soft: rgba(215, 158, 27, .14);
+  --accent-soft: rgba(8, 145, 168, .13);
   --expense: #E5484D;
   --expense-soft: rgba(229, 72, 77, .10);
   --income: #12A150;
@@ -185,6 +187,37 @@ img { display: block; max-width: 100%; }
 
 /* ---------- 3. Utilidades ---------- */
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; letter-spacing: -.02em; }
+
+/* Iconos SVG: un solo trazo para toda la app (sin emojis). */
+.ico {
+  width: 20px; height: 20px; flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -0.2em;
+}
+.ico-lg { width: 30px; height: 30px; stroke-width: 1.5; }
+.ico-sm { width: 16px; height: 16px; }
+
+/* Tamaño del icono según el contenedor */
+.boot-mark .ico { width: 32px; height: 32px; stroke-width: 1.9; }
+.tx-ico .ico { width: 20px; height: 20px; }
+.tx-ico.lg .ico { width: 26px; height: 26px; }
+.set-row .ic .ico { width: 17px; height: 17px; }
+.chip .ico { width: 16px; height: 16px; }
+.insight .ic .ico { width: 18px; height: 18px; }
+.empty-ico .ico { width: 30px; height: 30px; stroke-width: 1.5; }
+
+/* El control nativo de fecha queda oculto; se abre con showPicker() */
+.chip input[type="date"] {
+  position: absolute;
+  width: 1px; height: 1px;
+  opacity: 0;
+  border: 0; padding: 0;
+  pointer-events: none;
+}
 .muted { color: var(--text-2); }
 .dim { color: var(--text-3); }
 .sr-only {
@@ -225,7 +258,7 @@ img { display: block; max-width: 100%; }
   display: grid; place-items: center;
   font-size: 30px; font-weight: 800; color: var(--accent-ink);
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
-  box-shadow: 0 12px 34px -10px rgba(245,196,81,.6);
+  box-shadow: 0 12px 34px -10px rgba(34, 211, 238,.6);
   animation: boot-pop .7s var(--ease) both;
 }
 .boot-name { font-size: 15px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
@@ -302,12 +335,12 @@ img { display: block; max-width: 100%; }
   display: grid; place-items: center;
   color: var(--accent-ink);
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
-  box-shadow: 0 10px 26px -8px rgba(245,196,81,.62), 0 2px 0 rgba(255,255,255,.28) inset;
+  box-shadow: 0 10px 26px -8px rgba(34, 211, 238,.62), 0 2px 0 rgba(255,255,255,.28) inset;
   transform: translateY(-9px);
   transition: transform var(--dur-med) var(--spring), box-shadow var(--dur-med);
 }
 .fab svg { width: 25px; height: 25px; stroke-width: 2.4; }
-.fab:active { transform: translateY(-7px) scale(.9); box-shadow: 0 6px 16px -8px rgba(245,196,81,.6); }
+.fab:active { transform: translateY(-7px) scale(.9); box-shadow: 0 6px 16px -8px rgba(34, 211, 238,.6); }
 
 /* ---------- 5. Tarjetas ---------- */
 .card {
@@ -325,14 +358,14 @@ img { display: block; max-width: 100%; }
   border-radius: var(--r-xl);
   border: 1px solid var(--line);
   background:
-    radial-gradient(130% 120% at 100% 0%, rgba(245,196,81,.15), transparent 58%),
+    radial-gradient(130% 120% at 100% 0%, rgba(34, 211, 238,.15), transparent 58%),
     linear-gradient(168deg, var(--surface-2), var(--surface) 62%);
   box-shadow: var(--s2);
 }
 .hero::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
   padding: 1px; pointer-events: none;
-  background: linear-gradient(150deg, rgba(245,196,81,.42), transparent 40%, rgba(124,155,255,.16));
+  background: linear-gradient(150deg, rgba(34, 211, 238,.42), transparent 40%, rgba(124,155,255,.16));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
 }
@@ -419,7 +452,7 @@ img { display: block; max-width: 100%; }
 .btn-primary {
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
   color: var(--accent-ink); border-color: transparent;
-  box-shadow: 0 8px 22px -10px rgba(245,196,81,.7);
+  box-shadow: 0 8px 22px -10px rgba(34, 211, 238,.7);
 }
 .btn-block { width: 100%; }
 .btn-sm { height: 40px; padding: 0 16px; font-size: 13.5px; border-radius: 999px; }
