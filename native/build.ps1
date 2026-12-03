@@ -14,13 +14,30 @@ $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 $root = Split-Path -Parent $here
 
-# --- JDK: el que trae Android Studio ---
+# --- JDK ---
+# Ojo: el JBR que trae Android Studio hoy es Java 25, y Gradle 8.14.2 (el que
+# exige cordova-android 15) solo llega hasta Java 24. Por eso el proyecto trae
+# su propio JDK 21 en .tools/jdk-21 y ese manda.
+$localJdk = Join-Path $root ".tools\jdk-21"
 $jbr = "C:\Program Files\Android\Android Studio\jbr"
-if (Test-Path $jbr) {
+
+if (Test-Path (Join-Path $localJdk "bin\javac.exe")) {
+  $env:JAVA_HOME = $localJdk
+} elseif (Test-Path $jbr) {
   $env:JAVA_HOME = $jbr
 } elseif (-not $env:JAVA_HOME) {
-  Write-Host "No encuentro el JDK. Instala Android Studio o define JAVA_HOME." -ForegroundColor Red
+  Write-Host "No encuentro un JDK. Corre:  node ..\tools\get-jdk.mjs" -ForegroundColor Red
   exit 1
+}
+
+$javaExe = Join-Path $env:JAVA_HOME "bin\java.exe"
+if (Test-Path $javaExe) {
+  $jv = (& $javaExe -version 2>&1 | Select-Object -First 1) -replace '.*"([^"]+)".*', '$1'
+  $major = [int]($jv -split '\.')[0]
+  if ($major -gt 24) {
+    Write-Host "  Aviso: el JDK es Java $jv y Gradle 8.14.2 no soporta más de 24." -ForegroundColor Yellow
+    Write-Host "  Corre:  node ..\tools\get-jdk.mjs" -ForegroundColor Yellow
+  }
 }
 
 # --- SDK de Android ---

@@ -34,10 +34,10 @@ quedan con la lista de plugins.
 ## Compilar
 
 ```bash
-npm run build      # = build-www + cordova build android
+.\build.cmd
 ```
 
-El APK de depuración sale en:
+El script fija todo lo que hay que fijar y al final te dice dónde quedó el APK:
 
 ```
 platforms/android/app/build/outputs/apk/debug/app-debug.apk
@@ -45,15 +45,34 @@ platforms/android/app/build/outputs/apk/debug/app-debug.apk
 
 Con el teléfono conectado por USB y depuración activada:
 
-```bash
-npm run run        # compila, instala y abre
+```powershell
+.\build.ps1 -Run
 ```
 
-Para abrirlo en Android Studio:
+Y para tener las herramientas (una sola vez, si faltan):
 
-```bash
-npm run open
+```powershell
+node ..\tools\get-gradle.mjs   # Gradle 8.14.2  (~130 MB)
+node ..\tools\get-jdk.mjs      # JDK 21        (~195 MB)
 ```
+
+### Por qué el proyecto trae su propio JDK
+
+El JBR que instala Android Studio hoy es **Java 25**. Gradle 8.14.2 —el que exige
+`cordova-android 15`— solo soporta hasta Java 24 y muere con:
+
+```
+Unsupported class file major version 69
+```
+
+Por eso `build.ps1` prefiere `.tools/jdk-21` antes que el JBR. Si algún día
+actualizas Cordova a una versión que soporte Java 25, puedes borrar esa carpeta.
+
+### Sobre la firma
+
+El APK de depuración se firma con `~/.android/debug.keystore`, que Android
+Studio genera sola. Si instalas un APK compilado en otra máquina y luego el
+tuyo, Android lo rechaza por firma distinta: desinstala el anterior primero.
 
 ---
 
