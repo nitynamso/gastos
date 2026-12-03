@@ -279,7 +279,6 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         if (e.target.closest('[data-remove-shot]')) {
           draft.shot = null;
           draft.removeShot = true;
-          const pvUnused = null;
           root.querySelector('[data-cap-preview]').innerHTML = '';
           root.querySelector('[data-cap-label]').textContent = 'Adjuntar captura (opcional)';
           return;

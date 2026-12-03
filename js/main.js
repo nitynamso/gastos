@@ -40,7 +40,7 @@ function shell() {
           }
           const selected = state.tab === t.id;
           return `<button class="tab" data-tab="${t.id}" role="tab" aria-selected="${selected}" aria-label="${t.label}">
-            ${icon(t.icon)}<span>${t.label}</span>
+            <span class="tab-ind">${icon(t.icon)}</span><span>${t.label}</span>
           </button>`;
         }).join('')}
       </div>

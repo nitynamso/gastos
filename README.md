@@ -146,7 +146,8 @@ js/
 functions/api/          Pages Function de tasas (y su núcleo compartido)
 supabase/schema.sql     esquema + RLS para la fase de sincronización
 server.mjs              servidor local sin dependencias
-tools/make-icons.py     genera los PNG de la PWA
+tools/                  iconos de la PWA y descarga de la skill de diseño
+skills/                 skill mobile-android-design + su adaptación a web
 tests/                  pruebas de lógica y de la app completa
 ```
 
@@ -164,6 +165,26 @@ reales, así que atrapa errores de plantilla y de cálculo sin navegador.
 
 > Nota: usa `node tests/...` y no `node --test`, porque el runner de Node lanza
 > procesos hijos y algunos entornos restringidos lo bloquean.
+
+---
+
+## Diseño móvil · Material 3 adaptado a web
+
+El diseño sigue los principios de **Material Design 3** traducidos a CSS y DOM
+(no hay Kotlin aquí). Lo que se aplicó:
+
+- Escala **tonal** de superficies en vez de sombras duras (se ve mejor en OLED).
+- **Onda táctil** que nace donde pones el dedo + capa de estado al 9%.
+- Barra inferior con **indicador tipo píldora**, alto de 68 px (el mínimo táctil de
+  Android es 48 px; aquí el más pequeño es 44).
+- **Arrastrar la hoja hacia abajo para cerrarla**, con umbral o velocidad.
+- El **botón/gesto atrás de Android cierra la hoja**, no la app.
+- Curvas y duraciones de M3, `interactive-widget=resizes-content` para el teclado,
+  soporte de `prefers-contrast` y `forced-colors`.
+
+La skill original (Kotlin/Compose) vive en `skills/mobile-android-design/` y la
+traducción concepto por concepto, con lo que **no** se puede portar, está en
+[`skills/mobile-android-design/ADAPTACION-WEB.md`](skills/mobile-android-design/ADAPTACION-WEB.md).
 
 ---
 

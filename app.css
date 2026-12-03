@@ -37,14 +37,29 @@
   --r-xs: 8px;
 
   --pad: 18px;
-  --tabbar-h: 62px;
+  --tabbar-h: 68px;
 
   --s1: 0 1px 2px rgba(0,0,0,.35);
   --s2: 0 6px 20px -6px rgba(0,0,0,.55);
   --s3: 0 18px 48px -14px rgba(0,0,0,.7);
 
-  --ease: cubic-bezier(.22, 1, .36, 1);
+  /* Escala tonal (Material 3): en vez de sombras duras, las superficies
+     "suben" aclarándose. En OLED se ve mucho mejor que el drop-shadow. */
+  --surface-4: #2A3341;
+  --surface-5: #333E4F;
+
+  /* Curvas y duraciones de Material 3 */
+  --ease: cubic-bezier(.2, 0, 0, 1);            /* standard */
   --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+  --emph-dec: cubic-bezier(.05, .7, .1, 1);     /* emphasized decelerate */
+  --emph-acc: cubic-bezier(.3, 0, .8, .15);     /* emphasized accelerate */
+  --spring: cubic-bezier(.34, 1.4, .64, 1);
+  --dur-short: 150ms;
+  --dur-med: 250ms;
+  --dur-long: 400ms;
+
+  /* Tamaños de toque: 48px es el mínimo de Android, 44 el de iOS. */
+  --touch: 48px;
 
   --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
           "Helvetica Neue", Arial, "Noto Sans", sans-serif;
@@ -72,6 +87,8 @@
   --expense-soft: rgba(229, 72, 77, .10);
   --income: #12A150;
   --income-soft: rgba(18, 161, 80, .11);
+  --surface-4: #DCE3ED;
+  --surface-5: #D2DAE6;
   --s1: 0 1px 2px rgba(16,24,40,.06);
   --s2: 0 8px 24px -10px rgba(16,24,40,.18);
   --s3: 0 20px 48px -16px rgba(16,24,40,.24);
@@ -109,6 +126,62 @@ ul { margin: 0; padding: 0; list-style: none; }
 img { display: block; max-width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 ::selection { background: var(--accent); color: var(--accent-ink); }
+
+/* ---------- 2b. Estado táctil (Material 3) ----------
+   Capa de estado al 8-10% + onda (ripple) que nace donde pones el dedo.
+   Es lo que hace que una web se sienta app y no página. */
+
+:is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
+    .capture-slot, .amount-cur, .rate-card, .link) {
+  position: relative;
+  overflow: hidden;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+:is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
+    .capture-slot, .amount-cur, .rate-card, .link)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms var(--ease);
+}
+:is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
+    .capture-slot, .amount-cur, .rate-card, .link):active::before { opacity: .09; }
+
+:is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
+    .capture-slot, .amount-cur) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ink {
+  position: absolute;
+  z-index: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: currentColor;
+  opacity: .16;
+  transform: scale(0);
+  animation: ink-out 560ms var(--emph-dec) forwards;
+}
+@keyframes ink-out {
+  60% { opacity: .12; }
+  to { transform: scale(1); opacity: 0; }
+}
+
+/* ---------- 2c. Accesibilidad de contraste ---------- */
+@media (prefers-contrast: more) {
+  :root { --line: #3A4557; --line-soft: #2C3646; --text-2: #C2CCDA; --text-3: #94A2B6; }
+}
+@media (forced-colors: active) {
+  .tab[aria-selected="true"] .tab-ind { forced-color-adjust: none; border: 2px solid Highlight; }
+  .fab, .btn-primary { border: 1px solid ButtonText; }
+}
 
 /* ---------- 3. Utilidades ---------- */
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; letter-spacing: -.02em; }
@@ -172,14 +245,14 @@ img { display: block; max-width: 100%; }
 .top-actions { display: flex; gap: 8px; align-items: center; }
 
 .icon-btn {
-  width: 40px; height: 40px; display: grid; place-items: center;
-  border-radius: 13px; color: var(--text-2);
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border-radius: 14px; color: var(--text-2);
   background: var(--surface); border: 1px solid var(--line-soft);
-  transition: transform .18s var(--ease), background .18s, color .18s;
+  transition: transform var(--dur-short) var(--ease), background var(--dur-short), color var(--dur-short);
 }
 .icon-btn:active { transform: scale(.92); background: var(--surface-2); }
 .icon-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.icon-btn.sm { width: 34px; height: 34px; border-radius: 11px; }
+.icon-btn.sm { width: 40px; height: 40px; border-radius: 12px; }
 .icon-btn.sm svg { width: 16px; height: 16px; }
 .icon-btn.ghost { background: transparent; border-color: transparent; }
 
@@ -202,33 +275,39 @@ img { display: block; max-width: 100%; }
   -webkit-backdrop-filter: blur(22px) saturate(160%);
 }
 .tab {
-  display: grid; place-items: center; gap: 3px;
-  height: 100%; color: var(--text-3);
-  transition: color .2s var(--ease), transform .2s var(--ease);
+  display: grid; grid-template-rows: 32px auto; justify-items: center; align-content: center;
+  gap: 3px; height: 100%; color: var(--text-3);
+  transition: color var(--dur-med) var(--ease);
   position: relative;
 }
-.tab svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.tab span { font-size: 9.5px; font-weight: 650; letter-spacing: .02em; }
-.tab:active { transform: scale(.9); }
-.tab[aria-selected="true"] { color: var(--accent); }
-.tab[aria-selected="true"]::after {
-  content: ""; position: absolute; top: 7px; width: 16px; height: 2.5px;
-  border-radius: 2px; background: var(--accent);
-  animation: tab-dot .3s var(--ease) both;
+.tab svg {
+  width: 21px; height: 21px; fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+  transition: transform var(--dur-med) var(--spring);
 }
-@keyframes tab-dot { from { transform: scaleX(0); opacity: 0 } to { transform: none; opacity: 1 } }
+/* Indicador activo: la píldora detrás del icono, como en Android 12+ */
+.tab-ind {
+  width: 56px; height: 32px; border-radius: 16px;
+  display: grid; place-items: center;
+  transition: background var(--dur-med) var(--ease);
+}
+.tab span { font-size: 9.5px; font-weight: 650; letter-spacing: .02em; }
+.tab:active svg { transform: scale(.9); }
+.tab[aria-selected="true"] { color: var(--accent); }
+.tab[aria-selected="true"] .tab-ind { background: var(--accent-soft); }
+.tab[aria-selected="true"] svg { transform: scale(1.06); }
 
 .fab {
-  width: 54px; height: 54px; border-radius: 19px; margin: 0 auto;
+  width: 56px; height: 56px; border-radius: 19px; margin: 0 auto;
   display: grid; place-items: center;
   color: var(--accent-ink);
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
   box-shadow: 0 10px 26px -8px rgba(245,196,81,.62), 0 2px 0 rgba(255,255,255,.28) inset;
   transform: translateY(-9px);
-  transition: transform .22s var(--ease), box-shadow .22s;
+  transition: transform var(--dur-med) var(--spring), box-shadow var(--dur-med);
 }
 .fab svg { width: 25px; height: 25px; stroke-width: 2.4; }
-.fab:active { transform: translateY(-7px) scale(.92); box-shadow: 0 6px 16px -8px rgba(245,196,81,.6); }
+.fab:active { transform: translateY(-7px) scale(.9); box-shadow: 0 6px 16px -8px rgba(245,196,81,.6); }
 
 /* ---------- 5. Tarjetas ---------- */
 .card {
@@ -302,7 +381,7 @@ img { display: block; max-width: 100%; }
 
 .tx {
   display: flex; align-items: center; gap: 12px;
-  padding: 11px 15px; width: 100%; text-align: left;
+  padding: 11px 15px; width: 100%; min-height: var(--touch); text-align: left;
   border-top: 1px solid var(--line-soft);
   transition: background .15s;
   position: relative;
@@ -329,13 +408,13 @@ img { display: block; max-width: 100%; }
 /* ---------- 8. Botones / chips / segmentos ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 50px; padding: 0 20px; border-radius: var(--r-md);
+  height: 48px; padding: 0 22px; border-radius: 999px;
   font-size: 15px; font-weight: 680; letter-spacing: -.01em;
   background: var(--surface-2); color: var(--text);
   border: 1px solid var(--line);
-  transition: transform .16s var(--ease), filter .16s, background .16s;
+  transition: transform var(--dur-short) var(--spring), filter var(--dur-short), background var(--dur-short);
 }
-.btn:active { transform: scale(.975); filter: brightness(1.06); }
+.btn:active { transform: scale(.97); filter: brightness(1.06); }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .btn-primary {
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
@@ -343,17 +422,17 @@ img { display: block; max-width: 100%; }
   box-shadow: 0 8px 22px -10px rgba(245,196,81,.7);
 }
 .btn-block { width: 100%; }
-.btn-sm { height: 40px; padding: 0 14px; font-size: 13.5px; border-radius: 12px; }
+.btn-sm { height: 40px; padding: 0 16px; font-size: 13.5px; border-radius: 999px; }
 .btn-danger { color: var(--expense); border-color: color-mix(in srgb, var(--expense) 32%, transparent); background: var(--expense-soft); }
 
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   flex: none; display: inline-flex; align-items: center; gap: 6px;
-  height: 38px; padding: 0 14px; border-radius: 999px;
+  height: 40px; padding: 0 14px; border-radius: 999px;
   font-size: 13px; font-weight: 620; color: var(--text-2);
   background: var(--surface); border: 1px solid var(--line);
-  transition: transform .16s var(--ease), background .18s, color .18s, border-color .18s;
+  transition: transform var(--dur-short) var(--spring), background .18s, color .18s, border-color .18s;
   white-space: nowrap;
 }
 .chip:active { transform: scale(.95); }
@@ -374,7 +453,7 @@ img { display: block; max-width: 100%; }
   white-space: nowrap; padding: 0 10px;
 }
 .seg button[aria-selected="true"] {
-  background: var(--surface-3); color: var(--text);
+  background: var(--surface-4); color: var(--text);
   box-shadow: var(--s1);
 }
 .seg.accent button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
@@ -477,10 +556,12 @@ svg.chart text { font-family: var(--font); fill: var(--text-3); font-size: 9.5px
   overscroll-behavior: contain;
 }
 .sheet[data-open="true"] { transform: translateY(0); }
+.sheet[data-dragging="true"] { transition: none; }
 .sheet-grab {
-  width: 38px; height: 4px; border-radius: 3px; background: var(--line);
+  width: 44px; height: 4px; border-radius: 3px; background: var(--line);
   margin: 9px auto 2px; flex: none;
 }
+.sheet-head { touch-action: none; cursor: grab; }
 .sheet-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 6px 16px 10px; flex: none;

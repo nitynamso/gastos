@@ -69,7 +69,7 @@ self.addEventListener('fetch', (e) => {
       const cache = await caches.open(RUNTIME);
       try {
         const fresh = await fetch(req);
-        if (fresh && fresh.ok) cache.put(req, fresh.clone());
+        if (fresh && fresh.ok) cache.put(req, fresh.clone()).catch(() => {});
         return fresh;
       } catch (_) {
         const hit = await cache.match(req);
@@ -104,18 +104,21 @@ self.addEventListener('fetch', (e) => {
   }
 
   // Estáticos: cache primero, refresco en segundo plano.
+  // Nota: event.waitUntil() solo es válido mientras el handler corre de forma
+  // sincrónica; por eso el refresco es "fire and forget" con catch.
   e.respondWith((async () => {
     const cache = await caches.open(SHELL);
     const cached = await cache.match(req);
-    const network = fetch(req).then((res) => {
-      if (res && res.ok) cache.put(req, res.clone());
-      return res;
-    }).catch(() => null);
 
-    if (cached) {
-      e.waitUntil(network.then(() => {}));
-      return cached;
-    }
+    const network = fetch(req)
+      .then((res) => {
+        if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+        return res;
+      })
+      .catch(() => null);
+
+    if (cached) return cached;
+
     const res = await network;
     return res || new Response('', { status: 504 });
   })());
