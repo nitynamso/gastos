@@ -11,6 +11,9 @@ Thumbs.db
 # Caché local de npm (el sandbox no deja usar la de AppData)
 .npm-cache/
 
+# Herramientas descargadas (Gradle ~130 MB)
+.tools/
+
 # Cordova: se regeneran
 native/node_modules/
 native/platforms/

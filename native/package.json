@@ -15,7 +15,6 @@
     "cordova": "^13.0.0",
     "cordova-android": "^15.1.0",
     "cordova-plugin-camera": "^8.0.0",
-    "cordova-plugin-splashscreen": "^6.0.1",
     "cordova-plugin-statusbar": "^4.0.0"
   },
   "cordova": {
@@ -27,9 +26,6 @@
         "ANDROIDX_CORE_VERSION": "1.6.+"
       },
       "cordova-plugin-statusbar": {
-        "ANDROIDX_CORE_VERSION": "1.6.+"
-      },
-      "cordova-plugin-splashscreen": {
         "ANDROIDX_CORE_VERSION": "1.6.+"
       }
     }
