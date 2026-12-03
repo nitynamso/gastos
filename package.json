@@ -1,0 +1,15 @@
+{
+  "name": "cuanto",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gastos e ingresos en bolívares con equivalente en dólares, offline-first.",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "check": "node --check js/main.js && node --check js/store.js && node --check js/ui.js && node --check js/charts.js && node --check js/sheet.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

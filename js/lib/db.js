@@ -1,0 +1,250 @@
+/* IndexedDB — la fuente de verdad. Nada de red aquí.
+   API pequeña sobre promesas + un bus de cambios para que la UI reaccione. */
+
+const DB_NAME = 'cuanto';
+const DB_VERSION = 4;
+
+let _db = null;
+let _opening = null;
+const listeners = new Set();
+
+export function onChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function emit(what) {
+  for (const fn of listeners) {
+    try { fn(what); } catch (err) { console.error('[db] listener', err); }
+  }
+}
+
+export function uid() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  // Fallback razonable y ordenable por tiempo.
+  const rnd = () => Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
+  return `${Date.now().toString(16)}-${rnd()}-${rnd()}-${rnd()}-${rnd()}${rnd()}`;
+}
+
+export function open() {
+  if (_db) return Promise.resolve(_db);
+  if (_opening) return _opening;
+
+  _opening = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+
+    req.onupgradeneeded = (e) => {
+      const db = req.result;
+      const old = e.oldVersion;
+
+      if (!db.objectStoreNames.contains('tx')) {
+        const s = db.createObjectStore('tx', { keyPath: 'id' });
+        s.createIndex('by_day', 'day');
+        s.createIndex('by_month', 'month');
+        s.createIndex('by_kind', 'kind');
+        s.createIndex('by_cat', 'categoryId');
+        s.createIndex('by_updated', 'updatedAt');
+      }
+      if (!db.objectStoreNames.contains('rates')) {
+        db.createObjectStore('rates', { keyPath: 'date' });
+      }
+      if (!db.objectStoreNames.contains('cats')) {
+        const s = db.createObjectStore('cats', { keyPath: 'id' });
+        s.createIndex('by_kind', 'kind');
+      }
+      if (!db.objectStoreNames.contains('accounts')) {
+        db.createObjectStore('accounts', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('shots')) {
+        db.createObjectStore('shots', { keyPath: 'txId' });
+      }
+      if (!db.objectStoreNames.contains('kv')) {
+        db.createObjectStore('kv', { keyPath: 'k' });
+      }
+      if (old < 4 && db.objectStoreNames.contains('tx')) {
+        // índices añadidos en v4
+        const tx = req.transaction.objectStore('tx');
+        if (!tx.indexNames.contains('by_month')) tx.createIndex('by_month', 'month');
+      }
+    };
+
+    req.onsuccess = () => { _db = req.result; resolve(_db); };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => console.warn('[db] upgrade bloqueado: cierra otras pestañas');
+  });
+
+  return _opening;
+}
+
+function wrap(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function store(name, mode = 'readonly') {
+  const db = await open();
+  return db.transaction(name, mode).objectStore(name);
+}
+
+export const db = {
+  async get(ns, key) {
+    return wrap((await store(ns)).get(key));
+  },
+
+  async all(ns) {
+    return wrap((await store(ns)).getAll());
+  },
+
+  async put(ns, value, silent = false) {
+    const s = await store(ns, 'readwrite');
+    const res = await wrap(s.put(value));
+    if (!silent) emit({ ns, type: 'put', value });
+    return res;
+  },
+
+  async bulkPut(ns, values, silent = false) {
+    if (!values.length) return;
+    const d = await open();
+    const t = d.transaction(ns, 'readwrite');
+    const s = t.objectStore(ns);
+    for (const v of values) s.put(v);
+    await new Promise((res, rej) => {
+      t.oncomplete = res;
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+    if (!silent) emit({ ns, type: 'bulk', count: values.length });
+  },
+
+  async del(ns, key, silent = false) {
+    const s = await store(ns, 'readwrite');
+    await wrap(s.delete(key));
+    if (!silent) emit({ ns, type: 'del', key });
+  },
+
+  async index(ns, indexName, range = null) {
+    const s = await store(ns);
+    return wrap(s.index(indexName).getAll(range));
+  },
+
+  async count(ns) {
+    return wrap((await store(ns)).count());
+  },
+
+  async clear(ns) {
+    const s = await store(ns, 'readwrite');
+    await wrap(s.clear());
+    emit({ ns, type: 'clear' });
+  },
+
+  /* --- key/value para ajustes --- */
+  async getKV(k, fallback = undefined) {
+    const row = await this.get('kv', k);
+    return row ? row.v : fallback;
+  },
+
+  async setKV(k, v) {
+    const s = await store('kv', 'readwrite');
+    await wrap(s.put({ k, v }));
+    emit({ ns: 'kv', type: 'set', key: k });
+  },
+
+  /* --- transacciones --- */
+  async listTx({ start, end } = {}) {
+    const s = await store('tx');
+    const idx = s.index('by_day');
+    const range = start && end ? IDBKeyRange.bound(start, end) : null;
+    const out = await wrap(range ? idx.getAll(range) : idx.getAll());
+    return out.filter((t) => !t.deletedAt);
+  },
+
+  async listTxInMonth(month) {
+    const s = await store('tx');
+    const idx = s.index('by_month');
+    const out = await wrap(idx.getAll(IDBKeyRange.only(month)));
+    return out.filter((t) => !t.deletedAt);
+  },
+
+  async saveTx(tx) {
+    tx.updatedAt = Date.now();
+    await this.put('tx', tx);
+    return tx;
+  },
+
+  async deleteTx(id) {
+    const t = await this.get('tx', id);
+    if (!t) return;
+    t.deletedAt = Date.now();
+    t.updatedAt = Date.now();
+    await this.put('tx', t);
+    await this.del('shots', id, true);
+  },
+
+  /* --- capturas --- */
+  async putShot(txId, blob, meta = {}) {
+    return this.put('shots', { txId, blob, ...meta }, true);
+  },
+  async getShot(txId) {
+    return this.get('shots', txId);
+  },
+  async delShot(txId) {
+    return this.del('shots', txId, true);
+  },
+
+  /* --- respaldo --- */
+  async exportAll() {
+    return {
+      app: 'cuanto',
+      version: DB_VERSION,
+      exportedAt: new Date().toISOString(),
+      settings: Object.fromEntries((await this.all('kv')).map((r) => [r.k, r.v])),
+      categories: await this.all('cats'),
+      accounts: await this.all('accounts'),
+      transactions: await this.all('tx'),
+      rates: await this.all('rates')
+    };
+  },
+
+  async importAll(data) {
+    const d = await open();
+    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv'], 'readwrite');
+    for (const t of data.transactions || []) tx.objectStore('tx').put(t);
+    for (const c of data.categories || []) tx.objectStore('cats').put(c);
+    for (const a of data.accounts || []) tx.objectStore('accounts').put(a);
+    for (const r of data.rates || []) tx.objectStore('rates').put(r);
+    for (const [k, v] of Object.entries(data.settings || {})) tx.objectStore('kv').put({ k, v });
+    await new Promise((res, rej) => {
+      tx.oncomplete = res;
+      tx.onerror = () => rej(tx.error);
+      tx.onabort = () => rej(tx.error);
+    });
+    emit({ type: 'import' });
+  },
+
+  async wipe() {
+    const d = await open();
+    const names = ['tx', 'shots', 'rates', 'cats', 'accounts', 'kv'];
+    const t = d.transaction(names, 'readwrite');
+    for (const n of names) t.objectStore(n).clear();
+    await new Promise((res, rej) => {
+      t.oncomplete = res;
+      t.onerror = () => rej(t.error);
+    });
+    emit({ type: 'wipe' });
+  }
+};
+
+/** Pide al navegador que no desaloje los datos (eviction de PWA en iOS). */
+export async function requestPersistence() {
+  try {
+    if (!navigator.storage?.persist) return { persisted: false, supported: false };
+    const already = await navigator.storage.persisted?.();
+    const granted = already || (await navigator.storage.persist());
+    const est = await navigator.storage.estimate?.();
+    return { persisted: !!granted, supported: true, quota: est?.quota, usage: est?.usage };
+  } catch {
+    return { persisted: false, supported: false };
+  }
+}

@@ -1,0 +1,391 @@
+/* Ajustes: preferencias, categorías, cuentas, respaldo y datos. */
+
+import { state, saveSettings, cat, catsOf } from '../store.js';
+import { db, uid } from '../lib/db.js';
+import { esc, icon, toast, openSheet, confirmSheet, download, stamp, haptic } from '../ui.js';
+import * as R from '../lib/rates.js';
+import { refresh } from '../router.js';
+
+const APP_VERSION = '1.0.0';
+
+export async function render() {
+  const s = state.settings;
+  const cats = state.cats;
+  const counts = { expense: cats.filter((c) => c.kind === 'expense').length, income: cats.filter((c) => c.kind === 'income').length };
+  const txCount = (await db.all('tx')).filter((t) => !t.deletedAt).length;
+  const coverage = await R.coverage();
+  const p = state.persistence;
+
+  return {
+    html: `
+      <header class="topbar">
+        <div>
+          <h1>Ajustes</h1>
+          <div class="sub">${txCount} movimiento${txCount === 1 ? '' : 's'} guardado${txCount === 1 ? '' : 's'}</div>
+        </div>
+      </header>
+
+      <div class="field" style="margin-top:2px">
+        <label class="field-label" for="s-name">Tu nombre (para el saludo)</label>
+        <input class="input" id="s-name" data-name placeholder="Ej. Daniel" value="${esc(s.name || '')}" autocomplete="given-name" />
+      </div>
+
+      <div class="field">
+        <span class="field-label">Moneda al registrar</span>
+        <div class="seg" data-seg="defaultCurrency">
+          <button data-val="VES" aria-selected="${s.defaultCurrency === 'VES'}">Bolívares</button>
+          <button data-val="USD" aria-selected="${s.defaultCurrency === 'USD'}">Dólares</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Tasa que uso por defecto</span>
+        <div class="seg" data-seg="rateSource">
+          <button data-val="binance" aria-selected="${s.rateSource === 'binance'}">Binance</button>
+          <button data-val="bcv" aria-selected="${s.rateSource === 'bcv'}">BCV</button>
+        </div>
+        <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
+          Binance refleja lo que consigues en la calle; BCV es la referencia oficial.
+        </p>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Tema</span>
+        <div class="seg" data-seg="theme">
+          <button data-val="dark" aria-selected="${s.theme === 'dark'}">Oscuro</button>
+          <button data-val="light" aria-selected="${s.theme === 'light'}">Claro</button>
+          <button data-val="auto" aria-selected="${s.theme === 'auto'}">Auto</button>
+        </div>
+      </div>
+
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title">Tasas</span></div>
+        <div class="settings-group">
+          <button class="set-row" data-act="open-rate">
+            <span class="ic">💱</span>
+            <span class="grow">
+              <span class="t">Tasa del día</span>
+              <span class="s">BCV ${R.state.bcv ? R.state.bcv.toFixed(2).replace('.', ',') : '—'} · Binance ${R.state.binance ? R.state.binance.toFixed(2).replace('.', ',') : '—'}</span>
+            </span>
+            <span class="v">${R.state.manual ? 'Manual' : R.state.stale ? 'Vieja' : 'Al día'}</span>
+            ${icon('chevron', 'chev')}
+          </button>
+          <button class="set-row" data-act="refresh-rates">
+            <span class="ic">🔄</span>
+            <span class="grow"><span class="t">Actualizar ahora</span><span class="s">${coverage.count} día(s) de tasas guardadas</span></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title">Organización</span></div>
+        <div class="settings-group">
+          <button class="set-row" data-act="open-cats">
+            <span class="ic">🏷️</span>
+            <span class="grow"><span class="t">Categorías</span><span class="s">${counts.expense} de gasto · ${counts.income} de ingreso</span></span>
+            ${icon('chevron', 'chev')}
+          </button>
+          <button class="set-row" data-act="open-accounts">
+            <span class="ic">👛</span>
+            <span class="grow"><span class="t">Cuentas</span><span class="s">${state.accounts.length} cuentas</span></span>
+            ${icon('chevron', 'chev')}
+          </button>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title">Tus datos</span></div>
+        <div class="settings-group">
+          <button class="set-row" data-act="export-json">
+            <span class="ic">💾</span>
+            <span class="grow"><span class="t">Respaldar todo</span><span class="s">Archivo JSON con movimientos, tasas y ajustes</span></span>
+          </button>
+          <button class="set-row" data-act="export-csv">
+            <span class="ic">📄</span>
+            <span class="grow"><span class="t">Exportar a Excel/CSV</span><span class="s">Compatible con Google Sheets y Excel</span></span>
+          </button>
+          <button class="set-row" data-act="import">
+            <span class="ic">📥</span>
+            <span class="grow"><span class="t">Restaurar respaldo</span><span class="s">Reemplaza lo que haya con el archivo</span></span>
+          </button>
+          <input type="file" accept="application/json,.json" data-file hidden />
+        </div>
+        <p class="dim" style="font-size:11.5px;line-height:1.5;margin-top:9px;padding:0 4px">
+          ${p?.persisted
+            ? '✅ Almacenamiento protegido: el navegador no borrará tus datos automáticamente.'
+            : '⚠️ El navegador puede borrar los datos si se queda sin espacio. Haz respaldos de vez en cuando.'}
+          ${p?.usage ? `<br>Usando ${(p.usage / 1048576).toFixed(1)} MB${p.quota ? ` de ${(p.quota / 1073741824).toFixed(1)} GB` : ''}.` : ''}
+        </p>
+      </section>
+
+      <section class="sec">
+        <div class="settings-group">
+          <button class="set-row" data-act="wipe">
+            <span class="ic">🗑️</span>
+            <span class="grow"><span class="t" style="color:var(--expense)">Borrar todos los datos</span><span class="s">Empieza de cero en este dispositivo</span></span>
+          </button>
+        </div>
+      </section>
+
+      <p class="dim" style="text-align:center;font-size:11px;margin:22px 0 6px;line-height:1.6">
+        Cuánto ${APP_VERSION} · funciona sin internet<br>
+        Hecho para llevar las cuentas en bolívares y dólares.
+      </p>
+    `,
+    after(root) {
+      const nameInput = root.querySelector('[data-name]');
+      nameInput.addEventListener('change', () => saveSettings({ name: nameInput.value.trim() }));
+
+      root.querySelectorAll('[data-seg]').forEach((seg) => {
+        seg.querySelectorAll('[data-val]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            seg.querySelectorAll('[data-val]').forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+            await saveSettings({ [seg.dataset.seg]: btn.dataset.val });
+            haptic(8);
+          });
+        });
+      });
+
+      root.querySelector('[data-file]').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (data.app !== 'cuanto') throw new Error('El archivo no es un respaldo de Cuánto');
+          const ok = await confirmSheet({
+            title: '¿Restaurar respaldo?',
+            message: `Se importarán ${data.transactions?.length || 0} movimientos. Los datos actuales con el mismo ID se sobrescriben.`,
+            confirm: 'Restaurar',
+            danger: false
+          });
+          if (!ok) return;
+          await db.importAll(data);
+          toast('Respaldo restaurado');
+          refresh();
+        } catch (err) {
+          toast(err.message || 'Archivo inválido', 'warn');
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
+  };
+}
+
+/* ---------- Exportaciones ---------- */
+
+export async function exportJson() {
+  const data = await db.exportAll();
+  download(`cuanto-respaldo-${stamp()}.json`, JSON.stringify(data, null, 2));
+  toast('Respaldo descargado');
+}
+
+export async function exportCsv() {
+  const all = (await db.all('tx')).filter((t) => !t.deletedAt).sort((a, b) => a.day.localeCompare(b.day) || a.ts - b.ts);
+  const head = ['fecha', 'tipo', 'categoria', 'cuenta', 'monto_bs', 'monto_usd', 'tasa', 'fuente_tasa', 'nota'];
+  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [head.join(',')];
+  for (const t of all) {
+    const c = cat(t.categoryId);
+    const acc = state.accounts.find((a) => a.id === t.accountId);
+    lines.push([
+      t.day,
+      t.kind === 'income' ? 'ingreso' : 'gasto',
+      q(c.name),
+      q(acc?.name || ''),
+      (t.amountVes / 100).toFixed(2),
+      (t.amountUsd / 100).toFixed(2),
+      t.rateUsed.toFixed(4),
+      t.rateSource,
+      q(t.note || '')
+    ].join(','));
+  }
+  download(`cuanto-movimientos-${stamp()}.csv`, `\uFEFF${lines.join('\r\n')}`, 'text/csv;charset=utf-8');
+  toast('CSV descargado');
+}
+
+/* ---------- Categorías ---------- */
+
+const EMOJIS = ['🍔','🛒','🛵','🚌','⛽','💡','💊','🍻','🍫','📺','🏠','👕','📱','🎮','✈️','🎓','🐾','🎁','💼','🧑‍💻','🏷️','💸','📦','➕','🚬','🎲','💅','🏋️','🧾','🌮'];
+
+export function openCategoriesSheet() {
+  openSheet({
+    title: 'Categorías',
+    body: `
+      <div class="seg" data-cat-kind style="margin-bottom:12px">
+        <button data-kind="expense" aria-selected="true">Gastos</button>
+        <button data-kind="income" aria-selected="false">Ingresos</button>
+      </div>
+      <div data-cat-list></div>
+      <div style="height:12px"></div>
+    `,
+    foot: `<button class="btn btn-primary btn-block" data-add>${icon('plus')} Nueva categoría</button>`,
+    onMount(root, api) {
+      let kind = 'expense';
+      const list = root.querySelector('[data-cat-list]');
+
+      const paint = () => {
+        list.innerHTML = `<div class="settings-group">
+          ${catsOf(kind).map((c) => `
+            <div class="set-row" style="padding:10px 14px">
+              <span class="ic" style="background:${c.color}1a">${c.icon}</span>
+              <span class="grow"><span class="t">${esc(c.name)}</span></span>
+              ${c.system ? '<span class="dim" style="font-size:10.5px">base</span>'
+                : `<button class="icon-btn sm ghost" data-del="${esc(c.id)}" aria-label="Borrar">${icon('close')}</button>`}
+            </div>`).join('')}
+        </div>`;
+      };
+      paint();
+
+      root.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+        kind = b.dataset.kind;
+        root.querySelectorAll('[data-kind]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+        paint();
+      }));
+
+      root.addEventListener('click', async (e) => {
+        const del = e.target.closest('[data-del]');
+        if (del) {
+          const id = del.dataset.del;
+          const used = (await db.all('tx')).some((t) => t.categoryId === id && !t.deletedAt);
+          if (used) { toast('Tiene movimientos; no se puede borrar', 'warn'); return; }
+          await db.del('cats', id);
+          state.cats = state.cats.filter((c) => c.id !== id);
+          paint();
+          toast('Categoría borrada');
+        }
+        if (e.target.closest('[data-add]')) {
+          addCategoryFlow(kind, () => { paint(); });
+        }
+      });
+    }
+  });
+}
+
+function addCategoryFlow(kind, done) {
+  let picked = '📦';
+  openSheet({
+    title: 'Nueva categoría',
+    body: `
+      <div class="field" style="margin-top:0">
+        <label class="field-label" for="nc-name">Nombre</label>
+        <input class="input" id="nc-name" maxlength="24" placeholder="Ej. Café" />
+      </div>
+      <div class="field">
+        <span class="field-label">Ícono</span>
+        <div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px">
+          ${EMOJIS.map((em) => `<button class="chip" data-em="${em}" aria-pressed="${em === picked}"
+             style="height:38px;justify-content:center;padding:0;font-size:17px">${em}</button>`).join('')}
+        </div>
+      </div>
+      <div style="height:10px"></div>
+    `,
+    foot: `<button class="btn btn-primary btn-block" data-save>Crear categoría</button>`,
+    onMount(root, api) {
+      root.addEventListener('click', (e) => {
+        const em = e.target.closest('[data-em]');
+        if (em) {
+          picked = em.dataset.em;
+          root.querySelectorAll('[data-em]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.em === picked)));
+        }
+      });
+      root.querySelector('[data-save]').addEventListener('click', async () => {
+        const name = root.querySelector('#nc-name').value.trim();
+        if (!name) { toast('Ponle un nombre', 'warn'); return; }
+        const palette = ['#FF7A6B','#F5C451','#46D68C','#7C9BFF','#C084FC','#F472B6','#38BDF8','#FB923C','#A3E635'];
+        const c = {
+          id: `c-${uid().slice(0, 8)}`,
+          name,
+          icon: picked,
+          color: palette[state.cats.length % palette.length],
+          kind,
+          system: false,
+          sort: 50,
+          createdAt: Date.now()
+        };
+        await db.put('cats', c);
+        state.cats.push(c);
+        state.cats.sort((a, b) => (a.sort ?? 50) - (b.sort ?? 50));
+        haptic(12);
+        toast('Categoría creada');
+        api.close();
+        done?.();
+      });
+    }
+  });
+}
+
+/* ---------- Cuentas ---------- */
+
+export function openAccountsSheet() {
+  openSheet({
+    title: 'Cuentas',
+    body: `<div class="settings-group">
+      ${state.accounts.map((a) => `
+        <div class="set-row">
+          <span class="ic">${a.icon}</span>
+          <span class="grow"><span class="t">${esc(a.name)}</span></span>
+          ${a.system ? '<span class="dim" style="font-size:10.5px">base</span>'
+            : `<button class="icon-btn sm ghost" data-del="${esc(a.id)}">${icon('close')}</button>`}
+        </div>`).join('')}
+    </div>
+    <p class="dim" style="font-size:11.5px;margin-top:10px;line-height:1.5">
+      Las cuentas sirven para saber de dónde salió la plata: efectivo, banco, Zelle, Binance…
+    </p>
+    <div style="height:10px"></div>`,
+    foot: `<button class="btn btn-block" data-add>${icon('plus')} Nueva cuenta</button>`,
+    onMount(root, api) {
+      root.addEventListener('click', async (e) => {
+        const del = e.target.closest('[data-del]');
+        if (del) {
+          const id = del.dataset.del;
+          const used = (await db.all('tx')).some((t) => t.accountId === id && !t.deletedAt);
+          if (used) { toast('Tiene movimientos; no se puede borrar', 'warn'); return; }
+          await db.del('accounts', id);
+          state.accounts = state.accounts.filter((x) => x.id !== id);
+          api.close();
+          refresh();
+        }
+      });
+      root.querySelector('[data-add]').addEventListener('click', () => {
+        openSheet({
+          title: 'Nueva cuenta',
+          body: `<div class="field" style="margin-top:0">
+            <label class="field-label" for="na-name">Nombre</label>
+            <input class="input" id="na-name" maxlength="24" placeholder="Ej. Banco de Venezuela" />
+          </div>
+          <div class="field">
+            <span class="field-label">Ícono</span>
+            <div style="display:grid;grid-template-columns:repeat(8,1fr);gap:6px">
+              ${['💵','🏦','📱','💳','🇺🇸','🪙','🏧','👛'].map((em, i) => `<button class="chip" data-em="${em}" aria-pressed="${i === 3}" style="height:38px;justify-content:center;padding:0;font-size:17px">${em}</button>`).join('')}
+            </div>
+          </div>
+          <div style="height:10px"></div>`,
+          foot: `<button class="btn btn-primary btn-block" data-save>Crear cuenta</button>`,
+          onMount(sheetRoot, sheetApi) {
+            let picked = '💳';
+            sheetRoot.addEventListener('click', (e) => {
+              const em = e.target.closest('[data-em]');
+              if (em) {
+                picked = em.dataset.em;
+                sheetRoot.querySelectorAll('[data-em]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.em === picked)));
+              }
+            });
+            sheetRoot.querySelector('[data-save]').addEventListener('click', async () => {
+              const name = sheetRoot.querySelector('#na-name').value.trim();
+              if (!name) { toast('Ponle un nombre', 'warn'); return; }
+              const acc = { id: `a-${uid().slice(0, 8)}`, name: name.slice(0, 24), icon: picked, system: false, createdAt: Date.now() };
+              await db.put('accounts', acc);
+              state.accounts.push(acc);
+              sheetApi.close();
+              api.close();
+              refresh();
+              toast('Cuenta creada');
+            });
+          }
+        });
+      });
+    }
+  });
+}
