@@ -164,12 +164,24 @@ tests/                  pruebas de lógica y de la app completa
 ## Pruebas
 
 ```bash
-node tests/logic.test.mjs   # dinero, fechas, tasas, teclado, gráficas
-node tests/app.test.mjs     # IndexedDB falso + render de las 4 pantallas
+npm test                      # todo: imports + lógica + app + arranque
+
+node tools/check-imports.mjs  # ¿cada import existe realmente como export?
+node tests/logic.test.mjs     # dinero, fechas, tasas, teclado, gráficas
+node tests/app.test.mjs       # IndexedDB falso + render de las 4 pantallas
+node tests/boot.test.mjs      # importa main.js y verifica que arranque
 ```
 
-33 pruebas. La segunda levanta un IndexedDB en memoria y renderiza las pantallas
-reales, así que atrapa errores de plantilla y de cálculo sin navegador.
+38 pruebas. Tres capas distintas:
+
+1. **`check-imports`** — un `import { x } from './y.js'` donde `x` no existe no da
+   error de sintaxis: el navegador aborta el módulo entero y la pantalla se queda
+   en el logo. Este chequeo lo detecta en un segundo.
+2. **`app`** — levanta IndexedDB en memoria y renderiza las pantallas reales;
+   atrapa errores de plantilla y de cálculo.
+3. **`boot`** — importa `main.js` de verdad con un DOM de mentira y comprueba que
+   `__cuantoReady` se marque. Es el test que dice "la app arranca", no solo que
+   las piezas por separado funcionen.
 
 > Nota: usa `node tests/...` y no `node --test`, porque el runner de Node lanza
 > procesos hijos y algunos entornos restringidos lo bloquean.

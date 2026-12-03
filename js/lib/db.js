@@ -33,6 +33,14 @@ export function open() {
   _opening = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
 
+    // Si otra pestaña con una versión vieja tiene la base abierta, el
+    // navegador bloquea el upgrade y esto se quedaba colgado en el logo.
+    const watchdog = setTimeout(() => {
+      reject(new Error('La base de datos está bloqueada por otra pestaña. Cierra las demás pestañas de Cuánto y recarga.'));
+    }, 8000);
+
+    const done = (fn) => (value) => { clearTimeout(watchdog); fn(value); };
+
     req.onupgradeneeded = (e) => {
       const db = req.result;
       const old = e.oldVersion;
@@ -68,9 +76,12 @@ export function open() {
       }
     };
 
-    req.onsuccess = () => { _db = req.result; resolve(_db); };
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => console.warn('[db] upgrade bloqueado: cierra otras pestañas');
+    req.onsuccess = done(() => { _db = req.result; resolve(_db); });
+    req.onerror = done(() => reject(req.error));
+    req.onblocked = () => {
+      clearTimeout(watchdog);
+      reject(new Error('Otra pestaña de Cuánto está abierta con una versión anterior. Ciérrala y recarga.'));
+    };
   });
 
   return _opening;

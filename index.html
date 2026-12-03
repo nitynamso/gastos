@@ -55,6 +55,80 @@
 
 <noscript><p style="padding:24px;color:#F2F5FA;font-family:system-ui">Necesitas activar JavaScript para usar Cuánto.</p></noscript>
 
+<script>
+/* Red de seguridad: si un módulo falla (por ejemplo, un import que no existe)
+   el navegador aborta todo y la pantalla se queda en el logo para siempre.
+   Este script corre antes que la app y muestra el error con salida. */
+(function () {
+  var shown = false;
+
+  function esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  function show(msg) {
+    if (shown || window.__cuantoReady) return;
+    shown = true;
+    var b = document.getElementById('boot');
+    if (!b) return;
+    b.hidden = false;
+    b.innerHTML =
+      '<div style="max-width:320px;text-align:center;padding:22px;font-family:system-ui,sans-serif">' +
+        '<div style="font-size:34px;margin-bottom:10px">\u26A0\uFE0F</div>' +
+        '<div style="font-weight:700;font-size:17px;color:#F3F6FB;margin-bottom:8px">La app no arrancó</div>' +
+        '<div style="font-size:12.5px;line-height:1.6;color:#A4B1C3;margin-bottom:18px;word-break:break-word">' +
+          esc(msg || 'Algo falló al cargar los archivos.') +
+        '</div>' +
+        '<button id="boot-reload" style="width:100%;height:46px;border:0;border-radius:999px;font:600 14px system-ui;' +
+          'background:linear-gradient(150deg,#FFD980,#F5C451);color:#1A1405;margin-bottom:8px">Recargar</button>' +
+        '<button id="boot-clear" style="width:100%;height:44px;border:1px solid #242D3A;border-radius:999px;font:600 13px system-ui;' +
+          'background:#131821;color:#A4B1C3">Limpiar caché y recargar</button>' +
+      '</div>';
+
+    var reload = document.getElementById('boot-reload');
+    if (reload) reload.onclick = function () { location.reload(); };
+
+    var clear = document.getElementById('boot-clear');
+    if (clear) clear.onclick = function () {
+      clear.textContent = 'Limpiando…';
+      var jobs = [];
+      try {
+        if (navigator.serviceWorker) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+          }));
+        }
+        if (window.caches) {
+          jobs.push(caches.keys().then(function (ks) {
+            return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+          }));
+        }
+      } catch (e) { /* noop */ }
+      Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+    };
+  }
+
+  window.addEventListener('error', function (e) {
+    var m = e && e.message ? e.message : 'Error al cargar un archivo de la app.';
+    if (e && e.target && e.target.tagName === 'SCRIPT') m = 'No se pudo cargar un archivo de la app.';
+    show(m);
+  });
+
+  window.__cuantoBootError = show;
+
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    show(r && r.message ? r.message : 'Una promesa falló durante el arranque.');
+  });
+
+  setTimeout(function () {
+    if (!window.__cuantoReady) show('La app tardó demasiado en arrancar. Prueba limpiar la caché.');
+  }, 9000);
+})();
+</script>
+
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

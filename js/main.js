@@ -172,6 +172,7 @@ async function boot() {
     await init();
   } catch (err) {
     console.error('[init]', err);
+    window.__cuantoReady = true;
     app.innerHTML = `<div class="screen" style="padding-top:50px"><div class="empty">
       <div class="empty-ico">⚠️</div><h3>No se pudo abrir la base local</h3>
       <p>${String(err?.message || err)}</p></div></div>`;
@@ -184,6 +185,9 @@ async function boot() {
   // Tasas: primero lo local (instantáneo), luego la red en segundo plano.
   await loadLocal();
   await render();
+
+  // A partir de aquí la pantalla de arranque ya no debe reaparecer.
+  window.__cuantoReady = true;
 
   const bootEl = document.getElementById('boot');
   if (bootEl) {
@@ -215,4 +219,9 @@ function registerSW() {
   });
 }
 
-boot();
+boot().catch((err) => {
+  console.error('[boot]', err);
+  if (window.__cuantoBootError) {
+    window.__cuantoBootError(err?.message || String(err));
+  }
+});

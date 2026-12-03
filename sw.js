@@ -2,7 +2,7 @@
    Estrategia: shell siempre disponible offline (cache-first + revalidación en
    segundo plano). Las tasas van network-first con fallback a la última copia. */
 
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.1.0';
 const SHELL = `cuanto-shell-${VERSION}`;
 const RUNTIME = `cuanto-rt-${VERSION}`;
 
@@ -103,23 +103,19 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Estáticos: cache primero, refresco en segundo plano.
-  // Nota: event.waitUntil() solo es válido mientras el handler corre de forma
-  // sincrónica; por eso el refresco es "fire and forget" con catch.
+  // Estáticos: RED PRIMERO, caché como respaldo.
+  // Con cache-first, tras un despliegue se mezclaban versiones de los módulos
+  // (un archivo nuevo importando uno viejo) y la app no arrancaba. Los datos
+  // del usuario viven en IndexedDB, así que aquí siempre conviene lo fresco.
   e.respondWith((async () => {
     const cache = await caches.open(SHELL);
-    const cached = await cache.match(req);
-
-    const network = fetch(req)
-      .then((res) => {
-        if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
-        return res;
-      })
-      .catch(() => null);
-
-    if (cached) return cached;
-
-    const res = await network;
-    return res || new Response('', { status: 504 });
+    try {
+      const fresh = await fetch(req);
+      if (fresh && fresh.ok) cache.put(req, fresh.clone()).catch(() => {});
+      return fresh;
+    } catch (_) {
+      const cached = await cache.match(req);
+      return cached || new Response('', { status: 504, statusText: 'Sin conexión' });
+    }
   })());
 });

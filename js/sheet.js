@@ -3,8 +3,8 @@
 import { state, cat, catsOf, addTx, updateTx, account } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong } from './lib/dates.js';
-import { centsToRaw, fmtUsd, fmtVes, fmtRate, fmtRateInput, convert } from './lib/money.js';
-import { appendKey, formatRaw, rawToCents } from './lib/input.js';
+import { fmtUsd, fmtVes, fmtRate, fmtRateInput, convert } from './lib/money.js';
+import { appendKey, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
 import { esc, icon, openSheet, toast, haptic, confirmSheet, money } from './ui.js';
 import * as R from './lib/rates.js';
 
