@@ -345,3 +345,54 @@ test('la URL de tasas respeta el servidor configurado (Cordova)', async () => {
 
   store.state.settings.apiEndpoint = '';
 });
+
+test('takePhoto usa la cámara nativa cuando existe (Cordova)', async () => {
+  const { takePhoto } = await import('../js/sheet.js');
+  const bytes = Buffer.from('foto-falsa');
+
+  let recibido = null;
+  globalThis.Camera = {
+    DestinationType: { DATA_URL: 0 },
+    PictureSourceType: { CAMERA: 1 },
+    MediaType: { PICTURE: 0 },
+    getPicture(ok, _err, opts) {
+      recibido = opts;
+      ok(`data:image/jpeg;base64,${bytes.toString('base64')}`);
+    }
+  };
+
+  let clicks = 0;
+  const blob = await takePhoto({ click: () => { clicks++; } });
+
+  assert.equal(clicks, 0, 'no debe abrir el input si hay plugin');
+  assert.equal(recibido.destinationType, 0, 'DATA_URL evita file:// en el WebView');
+  assert.equal(recibido.sourceType, 1, 'debe pedir la cámara, no la galería');
+  assert.equal(recibido.targetWidth, 1600);
+  assert.ok(blob instanceof Blob);
+  assert.equal(blob.type, 'image/jpeg');
+  assert.equal(await blob.text(), 'foto-falsa');
+
+  delete globalThis.Camera;
+});
+
+test('takePhoto cae al input del navegador si no hay cámara nativa', async () => {
+  const { takePhoto } = await import('../js/sheet.js');
+  let clicks = 0;
+  const out = await takePhoto({ click: () => { clicks++; } });
+  assert.equal(out, null);
+  assert.equal(clicks, 1);
+});
+
+test('takePhoto no rompe si el usuario cancela la cámara', async () => {
+  const { takePhoto } = await import('../js/sheet.js');
+  globalThis.Camera = {
+    DestinationType: { DATA_URL: 0 },
+    PictureSourceType: { CAMERA: 1 },
+    getPicture(_ok, err) { err('User cancelled pictures selection'); }
+  };
+  let clicks = 0;
+  const out = await takePhoto({ click: () => { clicks++; } });
+  assert.equal(out, null);
+  assert.equal(clicks, 0, 'cancelar no debe abrir el selector de archivos');
+  delete globalThis.Camera;
+});

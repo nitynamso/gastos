@@ -7,3 +7,12 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Caché local de npm (el sandbox no deja usar la de AppData)
+.npm-cache/
+
+# Cordova: se regeneran
+native/node_modules/
+native/platforms/
+native/plugins/
+native/www/

@@ -1,0 +1,21 @@
+{
+  "name": "app.cuanto.movil",
+  "displayName": "Cuánto",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gastos e ingresos en bolívares y dólares, offline-first.",
+  "scripts": {
+    "www": "node ../tools/build-www.mjs",
+    "prepare:android": "npm run www && cordova prepare android",
+    "build": "npm run www && cordova build android",
+    "run": "npm run www && cordova run android",
+    "open": "cordova open android"
+  },
+  "devDependencies": {
+    "cordova": "^13.0.0"
+  },
+  "cordova": {
+    "platforms": [],
+    "plugins": {}
+  }
+}

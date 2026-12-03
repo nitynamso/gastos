@@ -16,6 +16,16 @@ export async function render() {
   const coverage = await R.coverage();
   const p = state.persistence;
 
+  // Diagnóstico de entorno: sirve para verificar en el teléfono que el
+  // WebView permite IndexedDB y si el plugin de cámara está presente.
+  const idbOk = typeof globalThis.indexedDB !== 'undefined';
+  const native = !!(globalThis.cordova || globalThis.Capacitor);
+  const cameraOk = !!(globalThis.Camera || globalThis.navigator?.camera);
+  const origin = globalThis.location?.origin;
+  const originLabel = !origin || origin === 'null'
+    ? `origen local (${String(globalThis.location?.href || '').split('/').slice(0, 3).join('/') || 'desconocido'})`
+    : origin;
+
   return {
     html: `
       <header class="topbar">
@@ -132,6 +142,30 @@ export async function render() {
             ${p?.usage ? `<br>Usando ${(p.usage / 1048576).toFixed(1)} MB${p.quota ? ` de ${(p.quota / 1073741824).toFixed(1)} GB` : ''}.` : ''}
           </span>
         </p>
+      </section>
+
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title">Sistema</span></div>
+        <div class="settings-group">
+          <div class="set-row">
+            <span class="ic">${icon('phone')}</span>
+            <span class="grow">
+              <span class="t">${native ? 'App nativa' : 'Web'}</span>
+              <span class="s">${esc(originLabel)}</span>
+            </span>
+            <span class="v" style="color:${idbOk ? 'var(--income)' : 'var(--expense)'}">
+              ${idbOk ? 'IndexedDB OK' : 'sin IndexedDB'}
+            </span>
+          </div>
+          ${cameraOk ? '' : `<div class="set-row">
+            <span class="ic">${icon('camera')}</span>
+            <span class="grow"><span class="t">Cámara nativa no detectada</span><span class="s">Se usará el selector de archivos del sistema</span></span>
+          </div>`}
+        </div>
+        ${idbOk ? '' : `<p class="dim" style="font-size:11.5px;line-height:1.5;margin-top:9px;padding:0 4px;color:var(--warn)">
+          Sin IndexedDB no se puede guardar nada. En Cordova, revisa que
+          <code>config.xml</code> use <code>scheme=https</code> y <code>hostname=localhost</code>.
+        </p>`}
       </section>
 
       <section class="sec">

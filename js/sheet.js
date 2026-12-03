@@ -38,6 +38,62 @@ async function compressImage(file, { max = 1600, quality = 0.78 } = {}) {
   return blob || file;
 }
 
+/* ---------- Captura: cámara nativa o input del navegador ---------- */
+
+/** data:image/jpeg;base64,... -> Blob */
+function dataUrlToBlob(dataUrl) {
+  const [head, b64] = String(dataUrl).split(',');
+  const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+  if (!head.includes('base64')) {
+    const bin = decodeURIComponent(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+/**
+ * Pide una foto. En Cordova usa el plugin de cámara (más fiable que
+ * <input capture> dentro del WebView); si no existe, cae al input.
+ * Devuelve el Blob o null si el usuario canceló (y null además si delega en
+ * el input, que resolverá por su propio evento `change`).
+ */
+export async function takePhoto(fileInput) {
+  const cam = globalThis.Camera || globalThis.navigator?.camera;
+
+  if (cam && typeof cam.getPicture === 'function') {
+    const DT = cam.DestinationType || {};
+    const ST = cam.PictureSourceType || {};
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        cam.getPicture(resolve, reject, {
+          quality: 70,
+          destinationType: DT.DATA_URL ?? 0,
+          sourceType: ST.CAMERA ?? 1,
+          mediaType: cam.MediaType?.PICTURE ?? 0,
+          correctOrientation: true,
+          targetWidth: 1600,
+          targetHeight: 1600,
+          saveToPhotoAlbum: false
+        });
+      });
+      return dataUrlToBlob(dataUrl);
+    } catch (err) {
+      const msg = String(err?.message || err);
+      // Cancelar o negar permiso no debe romper el formulario.
+      if (/cancel/i.test(msg)) return null;
+      console.warn('[camera] falló el plugin, usando el input', msg);
+    }
+  }
+
+  fileInput?.click();
+  return null;
+}
+
 /* ---------- Tasa vigente para el formulario ---------- */
 
 async function resolveRate(day, source) {
@@ -279,7 +335,8 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         }
 
         if (e.target.closest('[data-cap-toggle]')) {
-          root.querySelector('[data-file]').click();
+          const shot = await takePhoto(root.querySelector('[data-file]'));
+          if (shot) await applyShot(shot);
           return;
         }
 
@@ -325,12 +382,12 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
       root.querySelector('[data-account]').addEventListener('change', (e) => { draft.accountId = e.target.value; });
       root.querySelector('[data-note]').addEventListener('input', (e) => { draft.note = e.target.value; });
 
-      root.querySelector('[data-file]').addEventListener('change', async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
+      /** Pinta la captura ya optimizada en el formulario. */
+      async function applyShot(source) {
+        if (!source) return;
         toast('Optimizando captura…', 'ok', 1200);
         try {
-          const blob = await compressImage(file);
+          const blob = await compressImage(source);
           draft.shot = blob;
           draft.removeShot = false;
           if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -343,8 +400,15 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
             </div>`;
           root.querySelector('[data-cap-label]').textContent = 'Cambiar captura';
         } catch (err) {
+          console.error('[captura]', err);
           toast('No pudimos procesar la imagen', 'warn');
         }
+      }
+
+      root.querySelector('[data-file]').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        await applyShot(file);
       });
 
       async function save() {

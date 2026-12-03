@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='utf-8'?>
+<widget id="app.cuanto.movil" version="1.0.0"
+        xmlns="http://www.w3.org/ns/widgets"
+        xmlns:cdv="http://cordova.apache.org/ns/1.0">
+
+  <name>Cuánto</name>
+  <description>Gastos e ingresos en bolívares con su equivalente en dólares.</description>
+  <author>Cuánto</author>
+
+  <content src="index.html" />
+
+  <!-- La app llama a la Function de Cloudflare y, si algún día se activa,
+       a Supabase. Ambos son HTTPS. -->
+  <access origin="*" />
+  <allow-navigation href="*" />
+  <allow-intent href="http://*/*" />
+  <allow-intent href="https://*/*" />
+  <allow-intent href="tel:*" />
+  <allow-intent href="mailto:*" />
+
+  <!-- CLAVE: con file:// el WebView bloquea IndexedDB y la app no guarda nada.
+       Con https://localhost funciona todo (incluido el almacenamiento). -->
+  <preference name="scheme" value="https" />
+  <preference name="hostname" value="localhost" />
+
+  <preference name="Orientation" value="portrait" />
+  <preference name="BackgroundColor" value="#0A0C10" />
+  <preference name="Fullscreen" value="false" />
+  <preference name="DisallowOverscroll" value="true" />
+
+  <preference name="StatusBarOverlaysWebView" value="true" />
+  <preference name="StatusBarBackgroundColor" value="#0A0C10" />
+  <preference name="StatusBarStyle" value="lightcontent" />
+
+  <preference name="SplashScreenBackgroundColor" value="#0A0C10" />
+  <preference name="SplashScreenDelay" value="500" />
+  <preference name="AutoHideSplashScreen" value="true" />
+  <preference name="ShowSplashScreenSpinner" value="false" />
+  <preference name="FadeSplashScreen" value="true" />
+  <preference name="FadeSplashScreenDuration" value="250" />
+
+  <preference name="android-minSdkVersion" value="24" />
+  <preference name="AndroidPersistentFileLocation" value="Internal" />
+  <preference name="AndroidInsecureFileModeEnabled" value="false" />
+
+  <platform name="android">
+    <preference name="AndroidWindowSplashScreenAnimatedIcon" value="resources/icon.png" />
+    <preference name="AndroidWindowSplashScreenBackground" value="#0A0C10" />
+  </platform>
+</widget>
