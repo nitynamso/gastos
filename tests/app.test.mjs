@@ -326,3 +326,22 @@ test('borrar es lógico: el movimiento desaparece de las listas', async () => {
   const raw = await db.get('tx', victim.id);
   assert.ok(raw.deletedAt > 0, 'debe quedar la marca de borrado');
 });
+
+test('la URL de tasas respeta el servidor configurado (Cordova)', async () => {
+  const rates = await import('../js/lib/rates.js');
+
+  store.state.settings.apiEndpoint = '';
+  assert.match(rates.ratesUrl('2026-12-03'), /\/api\/rates\?date=2026-12-03/);
+
+  store.state.settings.apiEndpoint = 'https://mi-app.pages.dev/api/rates';
+  assert.equal(
+    rates.ratesUrl('2026-12-03'),
+    'https://mi-app.pages.dev/api/rates?date=2026-12-03&tz=America/Caracas'
+  );
+
+  // Basura en el campo: cae al servidor por defecto en vez de romper.
+  store.state.settings.apiEndpoint = 'no-es-una-url';
+  assert.match(rates.ratesUrl('2026-12-03'), /^\/api\/rates\?/);
+
+  store.state.settings.apiEndpoint = '';
+});

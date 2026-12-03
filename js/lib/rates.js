@@ -4,6 +4,7 @@
    Si el usuario define una tasa manual, esa manda. */
 
 import { db, onChange } from './db.js';
+import { state as storeState } from '../store.js';
 import { todayKey, addDays } from './dates.js';
 
 const FRESH_MS = 30 * 60 * 1000; // 30 minutos
@@ -40,9 +41,19 @@ function sane(n) {
 }
 
 function apiBase() {
-  // Respeta despliegues en subcarpeta (GitHub Pages, etc.).
+  // 1) URL absoluta configurada (obligatoria en Cordova/Capacitor, donde el
+  //    origen es file:// o https://localhost y no existe /api).
+  const custom = storeState.settings?.apiEndpoint?.trim();
+  if (custom && /^https?:\/\//i.test(custom)) return custom.replace(/\?.*$/, '');
+
+  // 2) Mismo origen (web normal, o Cloudflare Pages con la Function).
   try { return new URL('api/rates', document.baseURI).toString(); }
   catch { return '/api/rates'; }
+}
+
+/** URL completa de consulta. Exportada para poder probarla. */
+export function ratesUrl(dateKey) {
+  return `${apiBase()}?date=${dateKey}&tz=America/Caracas`;
 }
 
 /** Tasa utilizable para una fecha: la del día o, si no existe, la más cercana
@@ -127,7 +138,7 @@ export async function refresh({ force = false } = {}) {
   }
 
   try {
-    const url = `${apiBase()}?date=${todayKey()}&tz=America/Caracas`;
+    const url = ratesUrl(todayKey());
     const res = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();

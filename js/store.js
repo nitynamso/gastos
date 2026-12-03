@@ -14,7 +14,11 @@ export const DEFAULT_SETTINGS = {
   onboarded: false,
   lastCategoryId: 'c-food',
   lastAccountId: 'a-cash',
-  weekStart: 1
+  weekStart: 1,
+  /** URL absoluta del endpoint de tasas. Vacío = mismo origen (/api/rates).
+   *  En Cordova/Capacitor, `file://` no tiene servidor: hay que apuntar aquí
+   *  a la función desplegada en Cloudflare. */
+  apiEndpoint: ''
 };
 
 const PALETTE = ['#FF7A6B','#F5C451','#46D68C','#7C9BFF','#C084FC','#F472B6','#38BDF8','#FB923C','#A3E635','#94A3B8'];

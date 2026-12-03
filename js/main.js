@@ -14,6 +14,9 @@ import * as settings from './screens/settings.js';
 
 const SCREENS = { home, moves, analytics, settings };
 
+/** true dentro de Cordova o Capacitor: no hay servidor ni service worker. */
+const NATIVE = typeof window !== 'undefined' && !!(window.cordova || window.Capacitor);
+
 const TABS = [
   { id: 'home', label: 'Hoy', icon: 'home' },
   { id: 'moves', label: 'Movs', icon: 'list' },
@@ -206,10 +209,13 @@ async function boot() {
   }
 
   // Respiro para que la primera pintura no compita con el SW.
+  bridgeNative();
   registerSW();
 }
 
 function registerSW() {
+  // En una app nativa los archivos ya vienen empaquetados: sobra el SW.
+  if (NATIVE) return;
   if (!('serviceWorker' in navigator)) return;
   if (!location.protocol.startsWith('http')) return;
   window.addEventListener('load', () => {
@@ -217,6 +223,23 @@ function registerSW() {
       console.warn('[sw] no registrado', err);
     });
   });
+}
+
+/** Puente con el contenedor nativo (Cordova/Capacitor). */
+function bridgeNative() {
+  if (!NATIVE) return;
+
+  // Botón/gesto atrás de Android: cierra la hoja, vuelve a Hoy, o sale.
+  document.addEventListener('backbutton', () => {
+    if (hasSheetOpen()) { closeTopSheet(); return; }
+    if (state.tab !== 'home') { go('home'); return; }
+    navigator.app?.exitApp?.();
+  }, false);
+
+  // Al volver del segundo plano, refresca la tasa si toca.
+  document.addEventListener('resume', () => {
+    refreshRates().catch(() => {});
+  }, false);
 }
 
 boot().catch((err) => {

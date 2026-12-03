@@ -58,6 +58,17 @@ export async function render() {
         </div>
       </div>
 
+      <div class="field">
+        <label class="field-label" for="s-api">Servidor de tasas (avanzado)</label>
+        <input class="input" id="s-api" data-api inputmode="url" autocomplete="off" spellcheck="false"
+               placeholder="https://tu-app.pages.dev/api/rates"
+               value="${esc(s.apiEndpoint || '')}" />
+        <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
+          Déjalo vacío en la web. En la app nativa (Cordova/Capacitor) pega aquí la URL
+          completa de tu Function en Cloudflare, porque ahí no existe <code>/api</code>.
+        </p>
+      </div>
+
       <section class="sec">
         <div class="sec-head"><span class="sec-title">Tasas</span></div>
         <div class="settings-group">
@@ -140,6 +151,18 @@ export async function render() {
     after(root) {
       const nameInput = root.querySelector('[data-name]');
       nameInput.addEventListener('change', () => saveSettings({ name: nameInput.value.trim() }));
+
+      const apiInput = root.querySelector('[data-api]');
+      apiInput.addEventListener('change', async () => {
+        const url = apiInput.value.trim();
+        await saveSettings({ apiEndpoint: url });
+        if (/^https?:\/\//i.test(url)) {
+          toast('Servidor guardado · probando…');
+          R.refresh({ force: true });
+        } else {
+          toast('Usando el servidor por defecto');
+        }
+      });
 
       root.querySelectorAll('[data-seg]').forEach((seg) => {
         seg.querySelectorAll('[data-val]').forEach((btn) => {

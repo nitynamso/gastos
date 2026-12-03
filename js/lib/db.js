@@ -30,6 +30,13 @@ export function open() {
   if (_db) return Promise.resolve(_db);
   if (_opening) return _opening;
 
+  if (!globalThis.indexedDB) {
+    return Promise.reject(new Error(
+      'Este entorno no permite guardar datos locales (IndexedDB). ' +
+      'En Cordova usa el esquema https://localhost en lugar de file://.'
+    ));
+  }
+
   _opening = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
 

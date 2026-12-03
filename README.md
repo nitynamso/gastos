@@ -208,6 +208,73 @@ traducción concepto por concepto, con lo que **no** se puede portar, está en
 
 ---
 
+## Llevarla a nativa (Cordova / Capacitor)
+
+Hoy la app es **100 % local**: no habla con Supabase ni con ninguna base de datos
+en la nube. De Cloudflare usa **una sola cosa**: la Function `GET /api/rates`
+(las tasas BCV/Binance) más el hosting estático de Pages.
+
+Eso es buena noticia para empaquetarla: solo hay **una** llamada de red que
+redirigir.
+
+### Lo que ya está adaptado
+
+| Pieza | Qué hace |
+|---|---|
+| `Ajustes → Servidor de tasas` | URL absoluta del endpoint. Obligatoria en nativo |
+| `NATIVE` en `main.js` | Detecta `window.cordova` / `window.Capacitor` y no registra el service worker |
+| `bridgeNative()` | Botón atrás de Android: cierra la hoja → vuelve a Hoy → sale. Y `resume` refresca la tasa |
+| `db.js` | Mensaje claro si el WebView no permite IndexedDB |
+
+### Pasos
+
+1. **Crea el proyecto y copia la web**
+
+   ```bash
+   cordova create cuanto com.tuapp.cuanto Cuanto
+   # copia index.html, app.css, manifest.webmanifest, icons/ y js/ a cuanto/www/
+   ```
+
+2. **`config.xml`** — lo importante:
+
+   ```xml
+   <!-- acceso a tu endpoint en Cloudflare y a Supabase si algún día lo activas -->
+   <access origin="*" />
+
+   <!-- cordova-android 10+ usa https://localhost por defecto: IndexedDB
+        funciona. NO uses file:// -->
+   <preference name="scheme" value="https" />
+   <preference name="hostname" value="localhost" />
+   ```
+
+3. **Apunta la app a tu endpoint**: despliega primero en Cloudflare Pages
+   (arrastrando la carpeta) y pega `https://tu-app.pages.dev/api/rates` en
+   *Ajustes → Servidor de tasas*. La Function ya responde con
+   `Access-Control-Allow-Origin: *`, así que el WebView la puede llamar aunque
+   el origen sea `https://localhost`.
+
+4. **Plugins** (opcionales pero recomendados):
+
+   ```bash
+   cordova plugin add cordova-plugin-statusbar      # barra de estado del color del tema
+   cordova plugin add cordova-plugin-camera         # capturas más fiables que <input capture>
+   cordova plugin add cordova-plugin-splashscreen
+   ```
+
+5. **Lo que puedes borrar del bundle nativo**: `sw.js`, `_headers` y
+   `functions/` (eso vive en Cloudflare, no en la app).
+
+### Lo que falta si quieres cuenta y multi-dispositivo
+
+`supabase/schema.sql` ya está escrito (tablas, RLS por usuario, bucket de
+capturas), pero **no hay una línea de cliente que lo use**. Activar la nube
+implica: login con magic link, cola de subida (outbox), pull incremental y
+subida de capturas a Storage. Antes de eso, `cordova-plugin-sqlite` o
+`@capacitor-community/sqlite` no son necesarios: IndexedDB rinde bien hasta
+decenas de miles de movimientos.
+
+---
+
 ## Lo que sigue
 
 - **Fase 3 · Sync:** login con magic link, outbox y sincronización bidireccional

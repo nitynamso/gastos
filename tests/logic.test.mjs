@@ -170,7 +170,6 @@ test('collectRates nunca lanza y siempre devuelve una forma válida', async () =
   assert.equal(typeof payload.degraded, 'boolean');
   assert.equal(typeof payload.date, 'string');
 });
-
 /* ---------- Gráficas ---------- */
 
 test('las barras producen SVG con un rect por punto', () => {
