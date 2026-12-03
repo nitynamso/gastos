@@ -10,6 +10,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { collectRates } from './functions/api/_core.js';
 
@@ -49,7 +50,8 @@ function sendJson(res, status, body) {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
-    'cache-control': 'no-store'
+    'cache-control': 'no-store',
+    'x-cuanto-server': '1'
   });
   res.end(data);
 }
@@ -97,14 +99,19 @@ async function serveStatic(req, res, url) {
     res.writeHead(200, {
       'content-type': MIME[ext] || 'application/octet-stream',
       'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=0, must-revalidate',
-      'service-worker-allowed': '/'
+      'service-worker-allowed': '/',
+      'x-cuanto-server': '1'
     });
     createReadStream(filePath).pipe(res);
   } catch {
     // SPA fallback
     try {
       const html = await readFile(path.join(ROOT, 'index.html'));
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-cache',
+        'x-cuanto-server': '1'
+      });
       res.end(html);
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
@@ -130,8 +137,82 @@ const server = http.createServer(async (req, res) => {
   return serveStatic(req, res, url);
 });
 
-server.listen(PORT, () => {
-  console.log(`\n  Cuánto · servidor local`);
-  console.log(`  → http://localhost:${PORT}`);
-  console.log(`  → tasas: http://localhost:${PORT}/api/rates\n`);
+/* ---------- Arranque con puerto a prueba de balas ---------- */
+
+/** ¿Ya hay un Cuánto escuchando en este puerto? */
+async function isCuantoRunning(port) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/`, {
+      signal: AbortSignal.timeout(1500),
+      headers: { accept: 'text/html' }
+    });
+    return res.headers.get('x-cuanto-server') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function tryListen(port) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => { server.off('listening', onListening); reject(err); };
+    const onListening = () => { server.off('error', onError); resolve(); };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port);
+  });
+}
+
+/** IPv4 de la red local, para abrir la app desde el teléfono. */
+function lanUrls(port) {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const net of list || []) {
+      if (net.family === 'IPv4' && !net.internal) out.push(`http://${net.address}:${port}`);
+    }
+  }
+  return out;
+}
+
+async function boot() {
+  let port = PORT;
+
+  for (let i = 0; i < 20; i++) {
+    try {
+      await tryListen(port);
+      const lan = lanUrls(port);
+      console.log(`\n  Cuánto · servidor local`);
+      console.log(`  → http://localhost:${port}`);
+      if (lan.length) console.log(`  → ${lan[0]}  (para el teléfono, misma red)`);
+      console.log(`  → tasas: http://localhost:${port}/api/rates`);
+      if (port !== PORT) console.log(`\n  (el puerto ${PORT} estaba ocupado, usé ${port})`);
+      console.log('');
+      server.on('error', (err) => console.error('  [server]', err.message));
+      return;
+    } catch (err) {
+      if (err.code !== 'EADDRINUSE') throw err;
+
+      // Si el que ocupa el puerto es otro Cuánto, no tiene sentido duplicarlo.
+      if (i === 0 && await isCuantoRunning(port)) {
+        console.log(`\n  Ya hay un Cuánto corriendo en http://localhost:${port}`);
+        console.log(`  Ábrelo, o usa otro puerto:  node server.mjs --port ${port + 1}\n`);
+        process.exit(0);
+      }
+
+      port++;
+    }
+  }
+
+  console.error(`\n  No encontré un puerto libre entre ${PORT} y ${PORT + 19}.`);
+  console.error(`  Prueba con:  node server.mjs --port 8080\n`);
+  process.exit(1);
+}
+
+boot().catch((err) => {
+  console.error('\n  No se pudo arrancar el servidor:', err.message, '\n');
+  process.exit(1);
+});
+
+process.on('SIGINT', () => {
+  console.log('\n  Hasta luego.\n');
+  process.exit(0);
 });

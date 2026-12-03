@@ -32,6 +32,14 @@ node server.mjs
 Sin `npm install`. Sin build. No hay dependencias: es HTML, CSS y JavaScript
 moderno servido tal cual. (Node 18+ solo hace falta para el servidor local.)
 
+El arranque es tolerante:
+
+- Si el puerto está libre, arranca y **te imprime la IP de tu red local** para
+  abrirlo desde el teléfono.
+- Si ya hay un Cuánto corriendo, te lo dice y sale limpio (no duplica).
+- Si el puerto lo ocupa otra cosa, toma el siguiente libre y te avisa.
+- Para fijar el puerto: `node server.mjs --port 8080`.
+
 Para probarlo en el teléfono, ábrelo desde la IP de tu computadora en la misma
 red: `http://192.168.x.x:5173`. Para instalarlo como app hace falta HTTPS, así que
 usa el despliegue de abajo.
