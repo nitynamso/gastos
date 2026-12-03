@@ -496,6 +496,11 @@ export async function openRateSheet() {
   const today = todayKey(state.settings.tz);
   const coverage = await R.coverage();
 
+  // Diferencia real entre el BCV y lo que se consigue en Binance.
+  const gapPct = st.bcv > 0 && st.binance > 0
+    ? ((st.binance - st.bcv) / st.bcv) * 100
+    : 0;
+
   openSheet({
     title: 'Tasa del día',
     body: `
@@ -521,7 +526,10 @@ export async function openRateSheet() {
         <input class="input num" id="r-bin" data-bin inputmode="decimal" placeholder="0,00" value="${esc(fmtRateInput(st.binance))}" />
       </div>
 
-      ${st.spreadPct ? `<div class="dim" style="font-size:12px;margin-top:8px">Brecha BCV / Binance: <b style="color:var(--text-2)">${st.spreadPct.toFixed(1)}%</b></div>` : ''}
+      ${gapPct ? `<div class="dim" style="font-size:12px;margin-top:8px">
+        Binance está <b style="color:${gapPct > 0 ? 'var(--warn)' : 'var(--income)'}">${gapPct > 0 ? '+' : ''}${gapPct.toFixed(1)}%</b>
+        ${gapPct > 0 ? 'por encima' : 'por debajo'} del BCV · spread P2P ${st.spreadPct.toFixed(2)}%
+      </div>` : ''}
 
       <div class="settings-group" style="margin-top:16px">
         <div class="set-row" data-refresh-rows>
