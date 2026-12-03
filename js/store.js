@@ -231,6 +231,23 @@ export function describeAmount(cents, currency, rate) {
   return { ves: Math.round(cents), usd: convert(cents, 'VES', 'USD', rate) };
 }
 
+/**
+ * Tasa con la que se guarda una EDICIÓN.
+ * Un movimiento no se re-valora solo porque hoy el dólar valga otra cosa: se
+ * conserva la tasa original salvo que el usuario la cambie a mano o lo mueva
+ * de día.
+ *
+ * @param {object} tx        movimiento original
+ * @param {{day:string, rateSource:string, touched:boolean}} draft
+ * @param {number} resolved  tasa del día resuelta ahora
+ */
+export function rateForEdit(tx, { day, rateSource, touched }, resolved) {
+  const sameDay = day === tx.day;
+  const sameSource = rateSource === tx.rateSource;
+  const original = Number(tx.rateUsed) > 0;
+  return !touched && sameDay && sameSource && original ? tx.rateUsed : resolved;
+}
+
 /* ---------- Agregados ---------- */
 
 export function emptyTotals() {
@@ -252,6 +269,32 @@ export function sum(list) {
   t.netVes = t.incomeVes - t.expenseVes;
   t.netUsd = t.incomeUsd - t.expenseUsd;
   return t;
+}
+
+/** Tasa de los movimientos ya guardados.
+ *  No consulta la tasa de hoy: si todos usaron la misma, devuelve esa tal cual;
+ *  si no, la implícita (que es solo una aproximación por el redondeo a céntimos). */
+export function impliedRate(list, kind = 'expense') {
+  let ves = 0;
+  let usd = 0;
+  const sources = new Set();
+  const used = new Set();
+  for (const t of list) {
+    if (kind && t.kind !== kind) continue;
+    ves += t.amountVes;
+    usd += t.amountUsd;
+    sources.add(t.rateSource);
+    used.add(t.rateUsed);
+  }
+  if (!ves || !usd) return null;
+
+  const exact = used.size === 1;
+  return {
+    rate: exact ? [...used][0] : ves / usd,
+    exact,
+    source: sources.size === 1 ? [...sources][0] : 'mixta',
+    mixed: sources.size > 1 || used.size > 1
+  };
 }
 
 /** Agrupa por día conservando el orden descendente. */

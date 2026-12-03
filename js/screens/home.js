@@ -1,6 +1,6 @@
 /* Pantalla Hoy: el pulso del mes en una sola vista. */
 
-import { state, sum, groupByDay, cat } from '../store.js';
+import { state, sum, groupByDay, cat, impliedRate } from '../store.js';
 import { db } from '../lib/db.js';
 import { todayKey, monthKeyOf, monthName, daysInMonth, dayNum, relativeDayLong } from '../lib/dates.js';
 import { centsToDisplay, fmtVes, fmtUsd, fmtRate, divRound, fmtCompact } from '../lib/money.js';
@@ -48,7 +48,15 @@ export async function render() {
   const hasRate = rate.bcv > 0 || rate.binance > 0;
   const preferred = state.settings.rateSource;
   const effRate = R.effectiveRate(rate, preferred);
-  const bigUsd = totals.expenseUsd;
+
+  // La etiqueta del total en $ no puede decir "Binance" porque sí: sale de
+  // la tasa real que quedó congelada en cada movimiento.
+  const imp = impliedRate(monthTx, 'expense');
+  const rateNote = !imp
+    ? ''
+    : imp.exact
+      ? `${R.labelFor(imp.source)} ${fmtRate(imp.rate)}`
+      : 'tasa mixta';
 
   const recent = await db.listTx({ start: `${today.slice(0, 8)}01`, end: today });
   const recentSorted = recent.sort((a, b) => (b.day.localeCompare(a.day)) || (b.ts - a.ts)).slice(0, 6);
@@ -73,7 +81,7 @@ export async function render() {
         <div class="hero-amount num">
           <span>${centsToDisplay(totals.expenseVes)}</span><span class="cur">Bs</span>
         </div>
-        <div class="hero-usd num">≈ ${fmtUsd(totals.expenseUsd)} <span class="dim">· a tasa ${esc(preferred === 'bcv' ? 'BCV' : 'Binance')}</span></div>
+        <div class="hero-usd num">≈ ${fmtUsd(totals.expenseUsd)}${rateNote ? ` <span class="dim">· ${esc(rateNote)}</span>` : ''}</div>
         <div class="hero-foot">
           <div class="hero-stat">
             <span>Ingresos</span>

@@ -1,6 +1,6 @@
 /* Hojas (bottom sheets) de la app: registro rápido, tasa y detalle. */
 
-import { state, cat, catsOf, addTx, updateTx, account } from './store.js';
+import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, convert } from './lib/money.js';
@@ -63,6 +63,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
     day: tx?.day || todayKey(tz),
     note: tx?.note || '',
     rateSource: tx?.rateSource || state.settings.rateSource || 'binance',
+    rateTouched: false,
     shot: null,
     removeShot: false
   };
@@ -191,7 +192,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
 
         const srcLabel = draft.rateSource === 'bcv' ? 'BCV' : draft.rateSource === 'manual' ? 'manual' : 'Binance';
         footNote.textContent = rate
-          ? `Tasa ${srcLabel}: ${fmtRate(rate)} Bs/USD`
+          ? `Tasa ${srcLabel}: ${fmtRate(rate)} Bs/USD · queda fija`
           : 'Configura la tasa para poder guardar';
         saveBtn.disabled = !(v > 0 && rate > 0);
         saveBtn.style.opacity = saveBtn.disabled ? '.45' : '1';
@@ -263,6 +264,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         const rateBtn = e.target.closest('[data-rate]');
         if (rateBtn) {
           draft.rateSource = rateBtn.dataset.rate;
+          draft.rateTouched = true;
           rateSeg.querySelectorAll('[data-rate]').forEach((b) => b.setAttribute('aria-selected', String(b === rateBtn)));
           rateInfo = await resolveRate(draft.day, draft.rateSource);
           renderAmount();
@@ -347,7 +349,11 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
 
       async function save() {
         const v = cents();
-        const rate = rateInfo.rate;
+        // Al editar, la tasa original manda: solo se recalcula si el usuario la
+        // cambia a mano o mueve el movimiento a otro día.
+        const rate = editing
+          ? rateForEdit(tx, draft, rateInfo.rate)
+          : rateInfo.rate;
         if (!(v > 0)) { toast('Escribe un monto', 'warn'); return; }
         if (!(rate > 0)) { toast('Falta la tasa del día', 'warn'); return; }
 
@@ -437,7 +443,7 @@ export async function openTxDetail(tx) {
         <div class="num" style="font-size:30px;font-weight:720;letter-spacing:-.04em;color:${tx.kind === 'income' ? 'var(--income)' : 'var(--text)'}">
           ${tx.kind === 'income' ? '+' : '−'}${fmtVes(tx.amountVes)}
         </div>
-        <div class="dim num" style="margin-top:4px">${fmtUsd(tx.amountUsd)} · tasa ${rateLabel} ${fmtRate(tx.rateUsed, 4)}</div>
+        <div class="dim num" style="margin-top:4px">${fmtUsd(tx.amountUsd)} · tasa fija ${rateLabel} ${fmtRate(tx.rateUsed, 4)}</div>
         ${tx.currencyOriginal === 'USD' ? `<div class="dim" style="margin-top:3px;font-size:12px">Ingresado en dólares</div>` : ''}
       </div>
 
@@ -489,17 +495,24 @@ export async function openRateSheet() {
   const st = R.state;
   const today = todayKey(state.settings.tz);
   const coverage = await R.coverage();
-  let manual = st.manual;
 
   openSheet({
     title: 'Tasa del día',
     body: `
       <p style="font-size:12.8px;line-height:1.55;color:var(--text-2);padding-bottom:14px">
-        Cada gasto guarda la tasa con la que se registró. Cambiarla aquí solo afecta
-        los movimientos nuevos y el cálculo de hoy.
+        Lo ya registrado no se toca: cada movimiento conserva la tasa con la que se
+        guardó. Lo que elijas aquí aplica a los <b style="color:var(--text)">movimientos nuevos</b>.
       </p>
 
       <div class="field" style="margin-top:0">
+        <span class="field-label">¿Cuál uso al registrar?</span>
+        <div class="seg" data-applyseg>
+          <button data-apply-src="bcv" aria-selected="${state.settings.rateSource === 'bcv'}">BCV</button>
+          <button data-apply-src="binance" aria-selected="${state.settings.rateSource === 'binance'}">Binance</button>
+        </div>
+      </div>
+
+      <div class="field">
         <label class="field-label" for="r-bcv">BCV (Bs por USD)</label>
         <input class="input num" id="r-bcv" data-bcv inputmode="decimal" placeholder="0,00" value="${esc(fmtRateInput(st.bcv))}" />
       </div>
@@ -534,6 +547,17 @@ export async function openRateSheet() {
         <button class="btn grow btn-primary" data-save-rate>Guardar tasa</button>
       </div>`,
     onMount(root, api) {
+      let applySrc = state.settings.rateSource === 'bcv' ? 'bcv' : 'binance';
+
+      root.querySelectorAll('[data-apply-src]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applySrc = btn.dataset.applySrc;
+          root.querySelectorAll('[data-apply-src]').forEach((b) => {
+            b.setAttribute('aria-selected', String(b === btn));
+          });
+        });
+      });
+
       root.querySelector('[data-refresh-rows]').addEventListener('click', async () => {
         toast('Buscando tasas…', 'ok', 1200);
         await R.refresh({ force: true });
@@ -550,8 +574,14 @@ export async function openRateSheet() {
         const bcv = parse(root.querySelector('[data-bcv]').value);
         const bin = parse(root.querySelector('[data-bin]').value);
         if (!bcv && !bin) { toast('Escribe al menos una tasa', 'warn'); return; }
+
+        // Si eligió una fuente sin número, se cambia a la que sí tiene.
+        if (applySrc === 'bcv' && !bcv) applySrc = 'binance';
+        if (applySrc === 'binance' && !bin) applySrc = 'bcv';
+
         await R.setManual(today, { bcv, binance: bin });
-        toast('Tasa actualizada');
+        await saveSettings({ rateSource: applySrc });
+        toast(`Tasa guardada · se aplica ${applySrc === 'bcv' ? 'BCV' : 'Binance'}`);
         api.close();
       });
     }

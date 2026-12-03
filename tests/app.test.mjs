@@ -214,6 +214,65 @@ test('los agregados cuadran', async () => {
   assert.equal(cats.rows[0].count, 2);
 });
 
+test('cambiar la tasa del día no re-valora lo ya registrado', async () => {
+  const before = store.sum(await db.listTx({ start: '2000-01-01', end: '2099-12-31' }));
+
+  const rates = await import('../js/lib/rates.js');
+  await rates.setManual(todayKey(), { bcv: 1500, binance: 1600 });
+
+  const after = store.sum(await db.listTx({ start: '2000-01-01', end: '2099-12-31' }));
+  assert.equal(after.expenseVes, before.expenseVes);
+  assert.equal(after.expenseUsd, before.expenseUsd);
+  assert.equal(after.incomeVes, before.incomeVes);
+});
+
+test('la tasa implícita sale de los montos congelados, no de la tasa de hoy', async () => {
+  const list = await db.listTx({ start: '2000-01-01', end: '2099-12-31' });
+  const exp = list.filter((t) => t.kind === 'expense');
+  const ves = exp.reduce((a, t) => a + t.amountVes, 0);
+  const usd = exp.reduce((a, t) => a + t.amountUsd, 0);
+  const usadas = new Set(exp.map((t) => t.rateUsed));
+
+  const imp = store.impliedRate(list, 'expense');
+  assert.ok(imp, 'debe devolver una tasa');
+  assert.equal(imp.source, 'binance');
+
+  if (usadas.size === 1) {
+    // Con una sola tasa, se muestra exacta (sin el ruido del redondeo).
+    assert.equal(imp.exact, true);
+    assert.equal(imp.rate, [...usadas][0]);
+  } else {
+    assert.equal(imp.exact, false);
+    assert.ok(Math.abs(imp.rate - ves / usd) < 1e-9);
+  }
+});
+
+test('editar un movimiento no lo re-valora con la tasa de hoy', () => {
+  const tx = { day: '2026-12-03', rateSource: 'binance', rateUsed: 934.2954 };
+  const hoy = 1600;
+
+  // Sin tocar nada: se queda con la tasa original.
+  assert.equal(
+    store.rateForEdit(tx, { day: '2026-12-03', rateSource: 'binance', touched: false }, hoy),
+    934.2954
+  );
+  // Si el usuario la cambia a mano, manda la nueva.
+  assert.equal(
+    store.rateForEdit(tx, { day: '2026-12-03', rateSource: 'binance', touched: true }, hoy),
+    1600
+  );
+  // Si mueve el gasto a otro día, se resuelve la tasa de ese día.
+  assert.equal(
+    store.rateForEdit(tx, { day: '2026-12-02', rateSource: 'binance', touched: false }, hoy),
+    1600
+  );
+  // Si cambia de BCV a Binance, también.
+  assert.equal(
+    store.rateForEdit(tx, { day: '2026-12-03', rateSource: 'bcv', touched: false }, hoy),
+    1600
+  );
+});
+
 test('renderiza la pantalla Hoy sin romperse', async () => {
   const out = await home.render();
   assert.equal(typeof out.html, 'string');
