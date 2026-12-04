@@ -706,6 +706,35 @@ test('el HTML de cada pantalla tiene las etiquetas balanceadas', async () => {
   }
 });
 
+test('servicios: editar y borrar una cuenta', async () => {
+  const nets = (await store.listServices()).find((s) => s.id === 's-netflix');
+  const { sub } = await store.addSub({ serviceId: nets.id, email: 'editar@cuanto.app', profiles: 4, extras: 2 });
+  assert.equal((await store.listSlots(sub.id)).length, 6);
+
+  // Se venden 3 perfiles de los 4.
+  const perfiles = (await store.listSlots(sub.id)).filter((s) => s.type === 'profile');
+  for (const p of perfiles.slice(0, 3)) {
+    await store.sellSlot({ slotId: p.id, client: 'Cliente ' + p.index, months: 1 });
+  }
+
+  // Bajar a 2 no se puede: hay 3 ocupados.
+  await assert.rejects(() => store.updateSub(sub.id, { profiles: 2 }), /ocupad/);
+
+  // Bajar a 3 sí: el cuarto estaba libre.
+  await store.updateSub(sub.id, { profiles: 3 });
+  assert.equal((await store.listSlots(sub.id)).filter((s) => s.type === 'profile').length, 3);
+
+  // Subir a 5 agrega dos puestos nuevos.
+  await store.updateSub(sub.id, { profiles: 5 });
+  assert.equal((await store.listSlots(sub.id)).filter((s) => s.type === 'profile').length, 5);
+
+  // Borrar la cuenta libera lo vendido y se lleva sus puestos.
+  await store.deleteSub(sub.id);
+  assert.equal((await store.listSlots(sub.id)).length, 0, 'no quedan puestos');
+  const activas = (await store.listSales()).filter((s) => s.status === 'active' && s.subId === sub.id);
+  assert.equal(activas.length, 0, 'nada queda activo');
+});
+
 /* ---------- Servicios: pantallas que vendo ---------- */
 test('servicios: vender, renovar y suspender un puesto', async () => {
   const nets = (await store.listServices()).find((s) => s.id === 's-netflix');

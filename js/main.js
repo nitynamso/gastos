@@ -1,6 +1,6 @@
 /* Arranque, shell y cableado global. */
 
-import { state, init, subscribe, notify, getDebt, saveSettings, listDebts } from './store.js';
+import { state, init, subscribe, notify, getDebt, saveSettings, listDebts, listSubs } from './store.js';
 import { setMount, refresh, go } from './router.js';
 import { loadLocal, refresh as refreshRates, subscribe as subscribeRates } from './lib/rates.js';
 import { syncAllReminders, onReminderTap, REMINDER_TIME } from './lib/reminders.js';
@@ -153,6 +153,10 @@ const actions = {
   'go-home'() { go('home'); },
   'new-service'() { openServiceSheet(); },
   'new-sub'(el) { openSubSheet({ serviceId: el.dataset.service }); },
+  async 'open-sub'(el) {
+    const sub = (await listSubs()).find((s) => s.id === el.dataset.id);
+    if (sub) openSubSheet({ sub });
+  },
   'open-slot'(el) { openSlotSheet({ slotId: el.dataset.id }); },
 
   // El switch "Debo / Me deben" de la pantalla de Deudas.

@@ -111,7 +111,8 @@ export async function render() {
           const libres = suyos.filter((x) => !activeSaleOf(activas, x.id)).length;
           return `
             <div class="card" style="padding:14px 14px 6px;margin-bottom:10px">
-              <div style="display:flex;align-items:center;gap:10px;padding:0 2px 10px">
+              <button data-act="open-sub" data-id="${esc(sub.id)}"
+                      style="display:flex;align-items:center;gap:10px;padding:0 2px 10px;width:100%;text-align:left">
                 ${serviceBadge(service)}
                 <div class="grow" style="min-width:0">
                   <div style="font-size:14px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
@@ -121,7 +122,8 @@ export async function render() {
                     ${suyos.length} puesto${suyos.length === 1 ? '' : 's'} · ${libres} libre${libres === 1 ? '' : 's'}
                   </div>
                 </div>
-              </div>
+                ${icon('chevron', 'chev')}
+              </button>
               <div class="tx-list" style="margin:0 -14px">
                 ${suyos.map((slot) => slotRow(slot, activeSaleOf(activas, slot.id), service, today, rate)).join('')}
               </div>

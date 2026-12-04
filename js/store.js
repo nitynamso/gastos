@@ -818,6 +818,90 @@ export async function listSlots(subId = null) {
   return list.sort((a, b) => (a.type === b.type ? a.index - b.index : a.type === 'profile' ? -1 : 1));
 }
 
+/**
+ * Ajusta los puestos de un tipo (perfiles o extras) al número pedido.
+ * Si hay que sacar, solo se sacan los que están LIBRES: no se puede echar a
+ * alguien que está pagando sin suspenderlo primero.
+ */
+async function syncSlots(sub, slots, type, sales, desired) {
+  const actuales = slots.filter((s) => s.type === type);
+  const sobra = actuales.length - desired;
+
+  if (sobra > 0) {
+    const libres = actuales
+      .filter((s) => !activeSaleOf(sales, s.id))
+      .sort((a, b) => b.index - a.index) // se van los últimos primero
+      .slice(0, sobra);
+
+    if (libres.length < sobra) {
+      const ocupados = sobra - libres.length;
+      throw new Error(`no podés dejar ${desired}: ${ocupados} ${type === 'extra' ? 'miembro extra' : 'perfil'}${ocupados === 1 ? '' : 's'} sigue${ocupados === 1 ? '' : 'n'} ocupado${ocupados === 1 ? '' : 's'} — suspendelo primero`);
+    }
+
+    for (const slot of libres) {
+      await db.put('slots', { ...slot, deletedAt: Date.now() }, true);
+    }
+  }
+
+  if (sobra < 0) {
+    const base = actuales.reduce((max, s) => Math.max(max, s.index), 0);
+    const nuevos = [];
+    for (let i = 1; i <= -sobra; i++) {
+      nuevos.push({ id: uid(), subId: sub.id, type, index: base + i, createdAt: Date.now() });
+    }
+    await db.bulkPut('slots', nuevos, true);
+  }
+}
+
+/** Edita el correo y la cantidad de puestos de una cuenta. */
+export async function updateSub(id, { email, profiles, extras } = {}) {
+  const cur = normalizeSub(await db.get('subs', id));
+  if (!cur) throw new Error('esa cuenta ya no existe');
+
+  const next = normalizeSub({
+    ...cur,
+    email: email !== undefined ? String(email).trim().slice(0, 120) : cur.email,
+    profiles: profiles !== undefined ? Math.max(0, Math.min(10, Math.round(Number(profiles) || 0))) : cur.profiles,
+    extras: extras !== undefined ? Math.max(0, Math.min(10, Math.round(Number(extras) || 0))) : cur.extras,
+    updatedAt: Date.now()
+  });
+
+  if (!next.profiles && !next.extras) throw new Error('dejá al menos un puesto');
+
+  const [slots, sales] = [await listSlots(id), await listSales()];
+
+  await syncSlots(next, slots, 'profile', sales, next.profiles);
+  await syncSlots(next, slots, 'extra', sales, next.extras);
+
+  await db.put('subs', next, true);
+  notify('subs');
+  return next;
+}
+
+/**
+ * Borra una cuenta: libera lo que estaba vendido (la venta queda en el
+ * historial) y se lleva sus puestos.
+ */
+export async function deleteSub(id) {
+  const sub = await db.get('subs', id);
+  if (!sub) return;
+
+  const slots = await listSlots(id);
+  const sales = await listSales();
+
+  for (const sale of sales) {
+    if (sale.status !== 'active') continue;
+    if (!slots.some((s) => s.id === sale.slotId)) continue;
+    await releaseSale(sale.id);
+  }
+
+  for (const slot of slots) {
+    await db.put('slots', { ...slot, deletedAt: Date.now() }, true);
+  }
+  await db.put('subs', { ...sub, deletedAt: Date.now() }, true);
+  notify('subs');
+}
+
 export async function listSales() {
   return (await db.all('sales')).map(normalizeSale).filter((s) => s && !s.deletedAt);
 }

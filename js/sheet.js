@@ -1,7 +1,7 @@
 /* Hojas (bottom sheets) de la app: registro rápido, tasa y detalle. */
 
 import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt,
-  listServices, addService, updateService, listSubs, addSub, listSlots, listSales, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
+  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong, dueLabel, addPeriod } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
@@ -1900,8 +1900,8 @@ export async function openServiceSheet({ service = null } = {}) {
 
 /** Cargar una cuenta real de un servicio, con sus perfiles y extras. */
 export async function openSubSheet({ serviceId, sub = null } = {}) {
-  const service = (await listServices()).find((s) => s.id === serviceId)
-    || (await listServices())[0];
+  const services = await listServices();
+  const service = services.find((s) => s.id === (sub?.serviceId || serviceId)) || services[0];
   if (!service) { toast('Primero creá un servicio', 'warn'); return; }
 
   const editing = !!sub;
@@ -1940,6 +1940,7 @@ export async function openSubSheet({ serviceId, sub = null } = {}) {
       Netflix, Disney+ y Crunchyroll dan 4 perfiles. Los miembros extra se crean aparte
       y se cobran distinto.
     </p>
+    ${editing ? `<button class="link" data-del-sub style="margin:14px auto 0;display:flex;justify-content:center;color:var(--expense)">Borrar esta cuenta</button>` : ''}
     <div style="height:8px"></div>
   `;
 
@@ -1948,7 +1949,23 @@ export async function openSubSheet({ serviceId, sub = null } = {}) {
     body,
     foot: `<button class="btn btn-primary btn-block" data-save>${editing ? 'Guardar' : 'Crear puestos'}</button>`,
     onMount(root, api) {
-      root.querySelector('[data-save]').addEventListener('click', async () => {
+      root.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-del-sub]')) {
+          const ok = await confirmSheet({
+            title: '¿Borrar esta cuenta?',
+            message: 'Se van sus puestos. Lo que estaba vendido se libera, pero las ventas quedan en el historial.',
+            confirm: 'Borrar cuenta'
+          });
+          if (!ok) return;
+          await deleteSub(sub.id);
+          toast('Cuenta borrada');
+          api.close();
+          refresh();
+          return;
+        }
+
+        if (!e.target.closest('[data-save]')) return;
+
         const email = root.querySelector('[data-email]').value.trim();
         const profiles = Math.max(0, Math.min(10, Math.round(Number(root.querySelector('[data-profiles]').value) || 0)));
         const extras = Math.max(0, Math.min(10, Math.round(Number(root.querySelector('[data-extras]').value) || 0)));
@@ -1956,13 +1973,19 @@ export async function openSubSheet({ serviceId, sub = null } = {}) {
         if (!profiles && !extras) { toast('Poné al menos un perfil', 'warn'); return; }
 
         try {
-          await addSub({ serviceId: service.id, email, profiles, extras });
-          haptic(16);
-          toast(`${service.name} · ${profiles + extras} puestos`);
+          if (editing) {
+            await updateSub(sub.id, { email, profiles, extras });
+            haptic(14);
+            toast('Cuenta actualizada');
+          } else {
+            await addSub({ serviceId: service.id, email, profiles, extras });
+            haptic(16);
+            toast(`${service.name} · ${profiles + extras} puestos`);
+          }
           api.close();
           refresh();
         } catch (err) {
-          toast(err.message || 'No se pudo crear', 'warn');
+          toast(err.message || 'No se pudo guardar', 'warn');
         }
       });
     }
