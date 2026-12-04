@@ -71,12 +71,20 @@ function shell() {
   });
 
   // Cualquier toque en la barra resalta la pestaña correcta tras el render.
+  window.addEventListener('scroll', () => {
+    const bar = app.querySelector('.topbar');
+    if (bar) bar.classList.toggle('is-stuck', window.scrollY > 4);
+  }, { passive: true });
 }
 
 function syncTabbar() {
   app.querySelectorAll('.tab').forEach((b) => {
     b.setAttribute('aria-selected', String(b.dataset.tab === state.tab));
   });
+
+  // La barra de arriba marca el borde cuando el contenido pasa por debajo.
+  const bar = app.querySelector('.topbar');
+  if (bar) bar.classList.toggle('is-stuck', window.scrollY > 4);
 }
 
 /* ---------- Render ---------- */

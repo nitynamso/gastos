@@ -38,7 +38,7 @@
   --r-xs: 8px;
 
   --pad: 18px;
-  --tabbar-h: 68px;
+  --tabbar-h: 58px;
 
   --s1: 0 1px 2px rgba(0,0,0,.35);
   --s2: 0 6px 20px -6px rgba(0,0,0,.55);
@@ -268,17 +268,31 @@ img { display: block; max-width: 100%; }
 .topbar {
   position: sticky; top: 0; z-index: 20;
   margin-inline: calc(var(--pad) * -1);
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
-  padding: calc(env(safe-area-inset-top) + 16px) var(--pad) 10px;
-  background: linear-gradient(var(--bg) 62%, transparent);
-  backdrop-filter: blur(2px);
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+  padding: calc(env(safe-area-inset-top) + 12px) var(--pad) 9px;
+  /* Opaca: con el degradado transparente el contenido se veía a través al
+     hacer scroll y parecía que la tarjeta se montaba encima. */
+  background: var(--bg);
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-short) var(--ease);
 }
-.topbar h1 { font-size: 25px; font-weight: 720; letter-spacing: -.035em; line-height: 1.1; }
+.topbar.is-stuck { border-bottom-color: var(--line-soft); }
+.topbar h1 {
+  font-size: clamp(19px, 5.6vw, 25px);
+  font-weight: 720; letter-spacing: -.035em; line-height: 1.08;
+}
 /* El bloque de título puede encogerse: el subtítulo largo se acomoda en vez
    de meterse debajo de los botones. */
 .topbar > div:first-child { flex: 1; min-width: 0; }
-.topbar .sub { font-size: 12.5px; color: var(--text-3); margin-top: 3px; font-weight: 500; }
-.top-actions { display: flex; gap: 8px; align-items: center; }
+/* Aire entre el encabezado y la primera tarjeta: sin esto el hero quedaba pegado. */
+.screen > .topbar + * { margin-top: 12px; }
+.topbar .sub { font-size: 12.5px; color: var(--text-3); margin-top: 2px; font-weight: 500; }
+.top-actions { display: flex; gap: 6px; align-items: center; }
+/* En pantallas angostas los tres botones no pueden comerse el título. */
+@media (max-width: 380px) {
+  .top-actions { gap: 4px; }
+  .top-actions .icon-btn { width: 40px; height: 40px; }
+}
 
 .icon-btn {
   width: 44px; height: 44px; display: grid; place-items: center;
@@ -361,8 +375,7 @@ img { display: block; max-width: 100%; }
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 20px;
-  border-radius: var(--r-xl);
+  padding: 20px;  border-radius: var(--r-xl);
   border: 1px solid var(--line);
   background:
     radial-gradient(130% 120% at 100% 0%, rgba(var(--accent-rgb), .15), transparent 58%),
