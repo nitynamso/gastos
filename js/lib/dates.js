@@ -47,6 +47,18 @@ export function diffDays(a, b) {
   return Math.round((utcOf(a) - utcOf(b)) / 86400000);
 }
 
+/**
+ * Suma meses manteniendo el día: para vencimientos de suscripciones.
+ * Si el mes destino no tiene ese día (31 de enero + 1 mes), usa el último.
+ */
+export function addPeriod(key, months) {
+  const d = utcOf(key);
+  const day = d.getUTCDate();
+  const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + Number(months || 0), 1));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(day, lastDay));
+  return keyFromUtc(first);
+}
 export const monthKeyOf = (key) => key.slice(0, 7);
 export const yearKeyOf = (key) => key.slice(0, 4);
 export const dayNum = (key) => Number(key.slice(8, 10));

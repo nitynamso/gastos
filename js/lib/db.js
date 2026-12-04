@@ -2,7 +2,7 @@
    API pequeña sobre promesas + un bus de cambios para que la UI reaccione. */
 
 const DB_NAME = 'cuanto';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 let _db = null;
 let _opening = null;
@@ -82,6 +82,27 @@ export function open() {
         const s = db.createObjectStore('debts', { keyPath: 'id' });
         s.createIndex('by_due', 'dueDate');
         s.createIndex('by_updated', 'updatedAt');
+      }
+      if (!db.objectStoreNames.contains('services')) {
+        // Servicios que vendo (Netflix, Disney+, Crunchyroll, Spotify...).
+        db.createObjectStore('services', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('subs')) {
+        // Cuentas reales de cada servicio: el correo con el que entro y
+        // cuántos perfiles y miembros extra permite esa cuenta.
+        const s = db.createObjectStore('subs', { keyPath: 'id' });
+        s.createIndex('by_service', 'serviceId');
+      }
+      if (!db.objectStoreNames.contains('slots')) {
+        // Un puesto dentro de una cuenta: perfil normal o miembro extra.
+        const s = db.createObjectStore('slots', { keyPath: 'id' });
+        s.createIndex('by_sub', 'subId');
+      }
+      if (!db.objectStoreNames.contains('sales')) {
+        // Venta = ese puesto ocupado por alguien hasta una fecha.
+        const s = db.createObjectStore('sales', { keyPath: 'id' });
+        s.createIndex('by_slot', 'slotId');
+        s.createIndex('by_due', 'dueDate');
       }
       if (old < 4 && db.objectStoreNames.contains('tx')) {
         // índices añadidos en v4
@@ -251,18 +272,26 @@ export const db = {
       accounts: await this.all('accounts'),
       transactions: await this.all('tx'),
       debts: await this.all('debts'),
+      services: await this.all('services'),
+      subs: await this.all('subs'),
+      slots: await this.all('slots'),
+      sales: await this.all('sales'),
       rates: await this.all('rates')
     };
   },
 
   async importAll(data) {
     const d = await open();
-    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv', 'debts'], 'readwrite');
+    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv', 'debts', 'services', 'subs', 'slots', 'sales'], 'readwrite');
     for (const t of data.transactions || []) tx.objectStore('tx').put(t);
     for (const c of data.categories || []) tx.objectStore('cats').put(c);
     for (const a of data.accounts || []) tx.objectStore('accounts').put(a);
     for (const r of data.rates || []) tx.objectStore('rates').put(r);
     for (const x of data.debts || []) tx.objectStore('debts').put(x);
+    for (const x of data.services || []) tx.objectStore('services').put(x);
+    for (const x of data.subs || []) tx.objectStore('subs').put(x);
+    for (const x of data.slots || []) tx.objectStore('slots').put(x);
+    for (const x of data.sales || []) tx.objectStore('sales').put(x);
     for (const [k, v] of Object.entries(data.settings || {})) tx.objectStore('kv').put({ k, v });
     await new Promise((res, rej) => {
       tx.oncomplete = res;
@@ -274,7 +303,7 @@ export const db = {
 
   async wipe() {
     const d = await open();
-    const names = ['tx', 'shots', 'rates', 'cats', 'accounts', 'kv', 'debts'];
+    const names = ['tx', 'shots', 'rates', 'cats', 'accounts', 'kv', 'debts', 'services', 'subs', 'slots', 'sales'];
     const t = d.transaction(names, 'readwrite');
     for (const n of names) t.objectStore(n).clear();
     await new Promise((res, rej) => {

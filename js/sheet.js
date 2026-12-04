@@ -1,6 +1,7 @@
 /* Hojas (bottom sheets) de la app: registro rÃ¡pido, tasa y detalle. */
 
-import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt } from './store.js';
+import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt,
+  listServices, addService, updateService, listSubs, addSub, listSlots, listSales, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong, dueLabel } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
@@ -12,6 +13,7 @@ import { parseReceipt } from './lib/receipt.js';
 import { analyzeReceipt, refineReceipt, toJpegBase64, getKey as getAiKey } from './lib/ai.js';
 import { getRules, learnFromDiff, mergeRules, saveRules } from './lib/learn.js';
 import { esc, icon, glyph, openSheet, toast, haptic, confirmSheet, money } from './ui.js';
+import { refresh } from './router.js';
 import * as R from './lib/rates.js';
 
 /* ---------- Imagen: compresiÃ³n en cliente ---------- */
@@ -1832,6 +1834,348 @@ export async function openPayDebtSheet(input) {
       });
 
       renderConv();
+    }
+  });
+}
+
+/* ---------- Servicios: pantallas que vendo ---------- */
+
+/** Crear o editar un servicio del catálogo (Netflix, Disney+...). */
+export async function openServiceSheet({ service = null } = {}) {
+  const editing = !!service;
+
+  const body = `
+    <div class="field">
+      <label class="field-label" for="sv-name">Nombre</label>
+      <input class="input" id="sv-name" data-name maxlength="40" placeholder="Ej. Netflix"
+             value="${esc(service?.name || '')}" />
+    </div>
+    <div class="field">
+      <span class="field-label">Precio de un perfil (1 mes)</span>
+      <div class="row" style="gap:8px;align-items:center">
+        <input class="input num grow" data-profile-price inputmode="decimal"
+               value="${esc(centsToPlain(service?.profilePrice ?? 500))}" style="font-weight:700" />
+        <span class="dim">USD</span>
+      </div>
+    </div>
+    <div class="field">
+      <span class="field-label">Precio de un miembro extra (1 mes)</span>
+      <div class="row" style="gap:8px;align-items:center">
+        <input class="input num grow" data-extra-price inputmode="decimal"
+               value="${esc(centsToPlain(service?.extraPrice ?? 600))}" style="font-weight:700" />
+        <span class="dim">USD</span>
+      </div>
+      <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
+        Los miembros extra son los que la cuenta da aparte de los perfiles. Casi siempre se cobran más.
+      </p>
+    </div>
+  `;
+
+  openSheet({
+    title: editing ? 'Editar servicio' : 'Nuevo servicio',
+    body,
+    foot: `<button class="btn btn-primary btn-block" data-save>${editing ? 'Guardar' : 'Crear'}</button>`,
+    onMount(root, api) {
+      root.querySelector('[data-save]').addEventListener('click', async () => {
+        const name = root.querySelector('[data-name]').value.trim();
+        if (!name) { toast('Ponele un nombre', 'warn'); return; }
+
+        const perfil = parseAmountToCents(root.querySelector('[data-profile-price]').value);
+        const extra = parseAmountToCents(root.querySelector('[data-extra-price]').value);
+
+        try {
+          if (editing) await updateService(service.id, { name, profilePrice: perfil, extraPrice: extra });
+          else await addService({ name, profilePrice: perfil, extraPrice: extra, currency: 'USD' });
+          haptic(14);
+          toast(editing ? 'Servicio actualizado' : `${name} agregado`);
+          api.close();
+          refresh();
+        } catch (err) {
+          toast(err.message || 'No se pudo guardar', 'warn');
+        }
+      });
+    }
+  });
+}
+
+/** Cargar una cuenta real de un servicio, con sus perfiles y extras. */
+export async function openSubSheet({ serviceId, sub = null } = {}) {
+  const service = (await listServices()).find((s) => s.id === serviceId)
+    || (await listServices())[0];
+  if (!service) { toast('Primero creá un servicio', 'warn'); return; }
+
+  const editing = !!sub;
+
+  const body = `
+    <div style="display:flex;align-items:center;gap:10px;padding:2px 2px 14px">
+      <span class="tx-ico" style="background:${service.color}22;border-color:${service.color}44;color:${service.color};font-weight:800">
+        ${esc(service.name.slice(0, 1).toUpperCase())}
+      </span>
+      <div class="grow">
+        <div style="font-size:14px;font-weight:620">${esc(service.name)}</div>
+        <div class="dim" style="font-size:11.5px">Perfil ${esc(fmtMoney(service.profilePrice, 'USD'))} · extra ${esc(fmtMoney(service.extraPrice, 'USD'))}</div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="sb-email">Correo de la cuenta</label>
+      <input class="input" id="sb-email" data-email inputmode="email" autocomplete="off" spellcheck="false"
+             placeholder="neomar@ejemplo.com" value="${esc(sub?.email || '')}" />
+    </div>
+
+    <div class="row" style="gap:10px">
+      <div class="field grow">
+        <label class="field-label" for="sb-profiles">Perfiles</label>
+        <input class="input num" id="sb-profiles" data-profiles inputmode="numeric"
+               value="${sub?.profiles ?? 4}" />
+      </div>
+      <div class="field grow">
+        <label class="field-label" for="sb-extras">Miembros extra</label>
+        <input class="input num" id="sb-extras" data-extras inputmode="numeric"
+               value="${sub?.extras ?? 0}" />
+      </div>
+    </div>
+
+    <p class="dim" style="font-size:11.5px;line-height:1.5;padding:2px">
+      Netflix, Disney+ y Crunchyroll dan 4 perfiles. Los miembros extra se crean aparte
+      y se cobran distinto.
+    </p>
+    <div style="height:8px"></div>
+  `;
+
+  openSheet({
+    title: editing ? 'Editar cuenta' : 'Nueva cuenta',
+    body,
+    foot: `<button class="btn btn-primary btn-block" data-save>${editing ? 'Guardar' : 'Crear puestos'}</button>`,
+    onMount(root, api) {
+      root.querySelector('[data-save]').addEventListener('click', async () => {
+        const email = root.querySelector('[data-email]').value.trim();
+        const profiles = Math.max(0, Math.min(10, Math.round(Number(root.querySelector('[data-profiles]').value) || 0)));
+        const extras = Math.max(0, Math.min(10, Math.round(Number(root.querySelector('[data-extras]').value) || 0)));
+
+        if (!profiles && !extras) { toast('Poné al menos un perfil', 'warn'); return; }
+
+        try {
+          await addSub({ serviceId: service.id, email, profiles, extras });
+          haptic(16);
+          toast(`${service.name} · ${profiles + extras} puestos`);
+          api.close();
+          refresh();
+        } catch (err) {
+          toast(err.message || 'No se pudo crear', 'warn');
+        }
+      });
+    }
+  });
+}
+
+/**
+ * El puesto: si está libre, se vende; si está ocupado, se cobra, renueva,
+ * suspende o cambia de cliente.
+ */
+export async function openSlotSheet({ slotId } = {}) {
+  const slots = await listSlots();
+  const slot = slots.find((s) => s.id === slotId);
+  if (!slot) { toast('Ese puesto ya no existe', 'warn'); return; }
+
+  const [services, subs, sales] = await Promise.all([listServices(), listSubs(), listSales()]);
+  const sub = subs.find((s) => s.id === slot.subId);
+  const service = services.find((s) => s.id === sub?.serviceId);
+  const sale = activeSaleOf(sales, slot.id);
+  const today = todayKey(state.settings.tz);
+  const rate = (R.effectiveRate(R.state, state.settings.rateSource) || 0);
+
+  const nombre = `${slot.type === 'extra' ? 'Miembro extra' : 'Perfil'} ${slot.index}`;
+  const precioSugerido = slot.type === 'extra' ? service?.extraPrice : service?.profilePrice;
+
+  /* ---- Vender (puesto libre) ---- */
+  if (!sale) {
+    const body = `
+      <div style="text-align:center;padding:2px 0 14px">
+        <div class="dim" style="font-size:12.5px">${esc(service?.name || 'Servicio')} · ${esc(sub?.email || '')}</div>
+        <div class="num" style="font-size:24px;font-weight:720;margin-top:4px">${esc(nombre)}</div>
+        <span class="pill" style="margin-top:8px">Libre</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="sl-client">¿A quién se lo vendés?</label>
+        <input class="input" id="sl-client" data-client maxlength="60" placeholder="Nombre del cliente" />
+      </div>
+
+      <div class="field">
+        <span class="field-label">¿Cuántos meses?</span>
+        <div class="chips">
+          <button class="chip" data-months="1" aria-pressed="true">1 mes</button>
+          <button class="chip" data-months="3" aria-pressed="false">3 meses</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Precio por mes</span>
+        <div class="row" style="gap:8px;align-items:center">
+          <input class="input num grow" data-price inputmode="decimal"
+                 value="${esc(centsToPlain(precioSugerido || 500))}" style="font-weight:700" />
+          <span class="dim">USD</span>
+        </div>
+      </div>
+
+      <div class="field" style="padding-bottom:8px">
+        <span class="field-label">Empieza</span>
+        <div class="chips">
+          <button class="chip" data-start-today aria-pressed="true">Hoy</button>
+        </div>
+        <p class="dim" style="font-size:11.5px;margin-top:8px">El vencimiento se calcula solo.</p>
+      </div>
+    `;
+
+    openSheet({
+      title: 'Vender puesto',
+      body,
+      foot: `<button class="btn btn-primary btn-block" data-sell>Vender</button>`,
+      onMount(root, api) {
+        let months = 1;
+
+        root.addEventListener('click', async (e) => {
+          const m = e.target.closest('[data-months]');
+          if (m) {
+            months = Number(m.dataset.months) || 1;
+            root.querySelectorAll('[data-months]').forEach((b) => b.setAttribute('aria-pressed', String(b === m)));
+            return;
+          }
+
+          if (e.target.closest('[data-sell]')) {
+            const client = root.querySelector('[data-client]').value.trim();
+            const priceCents = parseAmountToCents(root.querySelector('[data-price]').value);
+
+            try {
+              const nueva = await sellSlot({ slotId: slot.id, client, months, priceCents, startDay: today });
+              haptic(18);
+              toast(`${client} · vence ${fmtLong(nueva.dueDate)}`);
+              api.close();
+              refresh();
+            } catch (err) {
+              toast(err.message || 'No se pudo vender', 'warn');
+            }
+          }
+        });
+      }
+    });
+    return;
+  }
+
+  /* ---- Puesto ocupado ---- */
+  const status = saleStatus(sale, today);
+  const dias = daysToDue(sale, today);
+  const debe = !sale.paidAt;
+
+  const pill = status === 'overdue'
+    ? '<span class="pill warn">Vencida</span>'
+    : debe
+      ? '<span class="pill warn">Sin pagar</span>'
+      : '<span class="pill ok">Pagada</span>';
+
+  const cuando = dias === 0 ? 'vence hoy'
+    : dias === 1 ? 'vence mañana'
+      : dias > 1 ? `vence en ${dias} días`
+        : `venció hace ${Math.abs(dias)} día${Math.abs(dias) === 1 ? '' : 's'}`;
+
+  const cuentas = (state.accounts || []).map((a) => `
+    <button class="chip" data-acc-id="${esc(a.id)}" aria-pressed="${a.id === (state.settings.lastAccountId || 'a-cash')}">
+      ${glyph(a.icon || 'wallet')} ${esc(a.name)}
+    </button>`).join('');
+
+  const body = `
+    <div style="text-align:center;padding:2px 0 14px">
+      <div class="dim" style="font-size:12.5px">${esc(service?.name || 'Servicio')} · ${esc(nombre)}</div>
+      <div class="num" style="font-size:26px;font-weight:720;margin-top:4px">${esc(fmtMoney(sale.priceCents, sale.currency))}</div>
+      <div class="dim" style="margin-top:3px;font-size:12px">${esc(sale.client)} · ${esc(cuando)}</div>
+      <div style="margin-top:8px">${pill}</div>
+    </div>
+
+    <div class="settings-group">
+      <div class="set-row"><span class="ic">${icon('calendar')}</span><span class="grow"><span class="t">${esc(fmtLong(sale.dueDate))}</span><span class="s">Vence</span></span></div>
+      <div class="set-row"><span class="ic">${icon('tag')}</span><span class="grow"><span class="t">${esc(sale.client)}</span><span class="s">Cliente</span></span></div>
+      <div class="set-row"><span class="ic">${icon('phone')}</span><span class="grow"><span class="t" style="white-space:normal">${esc(sub?.email || 'Sin correo')}</span><span class="s">Cuenta</span></span></div>
+    </div>
+
+    ${debe ? `
+      <div class="field" style="margin-top:16px">
+        <span class="field-label">¿En qué cuenta te pagó?</span>
+        <div class="chips" data-acc style="flex-wrap:wrap">${cuentas}</div>
+      </div>` : ''}
+
+    <div class="field" style="margin-top:${debe ? '14' : '16'}px;padding-bottom:10px">
+      <span class="field-label">Renovar</span>
+      <div class="row" style="gap:8px">
+        <button class="btn grow" data-renew="1">+ 1 mes</button>
+        <button class="btn grow" data-renew="3">+ 3 meses</button>
+      </div>
+      <p class="dim" style="font-size:11.5px;margin-top:8px;line-height:1.45">
+        Renueva desde el vencimiento (${esc(fmtLong(sale.dueDate))}), no desde hoy.
+      </p>
+    </div>
+  `;
+
+  openSheet({
+    title: 'Puesto ocupado',
+    body,
+    foot: `
+      <div class="row" style="gap:8px">
+        <button class="btn grow" data-release>Suspender</button>
+        ${debe ? `<button class="btn grow btn-primary" data-pay>Cobrar</button>` : ''}
+      </div>`,
+    onMount(root, api) {
+      let accountId = state.settings.lastAccountId || 'a-cash';
+
+      root.addEventListener('click', async (e) => {
+        const acc = e.target.closest('[data-acc-id]');
+        if (acc) {
+          accountId = acc.dataset.accId;
+          root.querySelectorAll('[data-acc-id]').forEach((b) => b.setAttribute('aria-pressed', String(b === acc)));
+          return;
+        }
+
+        const ren = e.target.closest('[data-renew]');
+        if (ren) {
+          try {
+            const next = await renewSale(sale.id, Number(ren.dataset.renew) || 1);
+            haptic(16);
+            toast(`Renovado · vence ${fmtLong(next.dueDate)}`);
+            api.close();
+            refresh();
+          } catch (err) {
+            toast(err.message || 'No se pudo renovar', 'warn');
+          }
+          return;
+        }
+
+        if (e.target.closest('[data-pay]')) {
+          if (!(rate > 0)) { toast('Falta la tasa del día', 'warn'); return; }
+          try {
+            await paySale(sale.id, { accountId, day: today, rate, rateSource: state.settings.rateSource });
+            haptic(20);
+            toast(`Cobrado · ${fmtMoney(sale.priceCents, sale.currency)}`);
+            api.close();
+            refresh();
+          } catch (err) {
+            toast(err.message || 'No se pudo cobrar', 'warn');
+          }
+          return;
+        }
+
+        if (e.target.closest('[data-release]')) {
+          const ok = await confirmSheet({
+            title: '¿Suspender este puesto?',
+            message: `${sale.client} deja el puesto y queda libre para otro cliente. La venta queda en el historial.`,
+            confirm: 'Suspender'
+          });
+          if (!ok) return;
+          await releaseSale(sale.id);
+          toast('Puesto liberado');
+          api.close();
+          refresh();
+        }
+      });
     }
   });
 }

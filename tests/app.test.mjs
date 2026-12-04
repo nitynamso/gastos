@@ -686,3 +686,47 @@ test('lo que me deben: cobrar es un ingreso, no un gasto', async () => {
   assert.ok(!otro.html.includes('Le presté a Aurora'), 'no se mezclan los dos lados');
 });
 
+/* ---------- Servicios: pantallas que vendo ---------- */
+
+test('servicios: vender, renovar y suspender un puesto', async () => {
+  const nets = (await store.listServices()).find((s) => s.id === 's-netflix');
+  assert.ok(nets, 'los servicios base se siembran solos');
+
+  const { slots } = await store.addSub({ serviceId: nets.id, email: 'prueba@cuanto.app', profiles: 2, extras: 1 });
+  const [p1, , extra] = slots;
+
+  // El vencimiento se calcula solo, respetando el fin de mes.
+  const venta = await store.sellSlot({ slotId: p1.id, client: 'Ana', months: 1, priceCents: 500, startDay: '2026-01-31' });
+  assert.equal(venta.dueDate, '2026-02-28');
+  assert.equal(venta.status, 'active');
+
+  // Un puesto ocupado no se puede vender dos veces.
+  await assert.rejects(() => store.sellSlot({ slotId: p1.id, client: 'Luis', months: 1 }));
+
+  // Renueva desde el vencimiento, no desde hoy.
+  const renovada = await store.renewSale(venta.id, 1);
+  assert.equal(renovada.dueDate, '2026-03-28');
+
+  // Suspender libera el puesto y deja la venta en el historial.
+  await store.releaseSale(venta.id);
+  const todas = await store.listSales();
+  assert.equal(store.activeSaleOf(todas, p1.id), null);
+  assert.ok(todas.some((s) => s.id === venta.id && s.status === 'released'), 'no se borra: se suspende');
+
+  // Y ahora sí entra otro cliente.
+  const otra = await store.sellSlot({ slotId: p1.id, client: 'Luis', months: 1 });
+  assert.equal(otra.client, 'Luis');
+
+  // El miembro extra sale más caro que el perfil.
+  const extraVenta = await store.sellSlot({ slotId: extra.id, client: 'Pedro', months: 1 });
+  assert.equal(extraVenta.priceCents, nets.extraPrice);
+  assert.ok(nets.extraPrice > nets.profilePrice);
+
+  // Cobrar registra un ingreso real.
+  const antes = await totalsNow();
+  const { tx } = await store.paySale(extraVenta.id, { accountId: 'a-bank', day: todayKey(), rate: 40, rateSource: 'binance' });
+  assert.equal(tx.kind, 'income');
+  const despues = await totalsNow();
+  assert.ok(despues.incomeVes > antes.incomeVes, 'cobrar suma a los ingresos');
+});
+

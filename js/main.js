@@ -6,7 +6,7 @@ import { loadLocal, refresh as refreshRates, subscribe as subscribeRates } from 
 import { syncAllReminders, onReminderTap, REMINDER_TIME } from './lib/reminders.js';
 import { weeklyMessage } from './lib/weekly.js';
 import { todayKey, startOfWeek } from './lib/dates.js';
-import { openTxSheet, openTxDetail, openRateSheet, openDebtSheet, openDebtDetail } from './sheet.js';
+import { openTxSheet, openTxDetail, openRateSheet, openDebtSheet, openDebtDetail, openServiceSheet, openSubSheet, openSlotSheet } from './sheet.js';
 import { db } from './lib/db.js';
 import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from './ui.js';
 import { getKey, testConnection, clearKey } from './lib/ai.js';
@@ -16,9 +16,10 @@ import * as home from './screens/home.js';
 import * as moves from './screens/moves.js';
 import * as debts from './screens/debts.js';
 import * as analytics from './screens/analytics.js';
+import * as services from './screens/services.js';
 import * as settings from './screens/settings.js';
 
-const SCREENS = { home, moves, debts, analytics, settings };
+const SCREENS = { home, moves, debts, analytics, settings, services };
 
 /** true dentro de Cordova o Capacitor: no hay servidor ni service worker. */
 const NATIVE = typeof window !== 'undefined' && !!(window.cordova || window.Capacitor);
@@ -138,6 +139,13 @@ const actions = {
     if (tx) openTxDetail(tx);
   },
   'new-debt'() { openDebtSheet(); },
+
+  // Servicios: las pantallas que vendo.
+  'go-services'() { go('services'); },
+  'go-home'() { go('home'); },
+  'new-service'() { openServiceSheet(); },
+  'new-sub'(el) { openSubSheet({ serviceId: el.dataset.service }); },
+  'open-slot'(el) { openSlotSheet({ slotId: el.dataset.id }); },
 
   // El switch "Debo / Me deben" de la pantalla de Deudas.
   'set-debts-view'(el) {

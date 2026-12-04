@@ -2,7 +2,7 @@
    Todo lo que se muestra se calcula desde IndexedDB; aquí solo se ordena. */
 
 import { db, onChange, uid, requestPersistence } from './lib/db.js';
-import { todayKey, monthKeyOf } from './lib/dates.js';
+import { todayKey, monthKeyOf, addPeriod } from './lib/dates.js';
 import { convert, divRound } from './lib/money.js';
 import { paletteFor, PALETTE_KEYS } from './lib/palette.js';
 
@@ -92,6 +92,7 @@ export const state = {
   settings: { ...DEFAULT_SETTINGS },
   cats: [],
   accounts: [],
+  services: [],
   tab: 'home',
   version: 0,
   online: navigator.onLine,
@@ -133,6 +134,17 @@ export async function init() {
 
   state.cats = cats.sort((a, b) => (a.sort ?? 50) - (b.sort ?? 50));
   state.accounts = accounts;
+
+  // Servicios base la primera vez; después manda lo que haya el usuario.
+  let services = await db.all('services');
+  if (!services.filter((s) => !s.deletedAt).length) {
+    services = SEED_SERVICES.map((s) => normalizeService({ ...s, currency: 'USD', createdAt: Date.now(), deletedAt: null }));
+    await db.bulkPut('services', services, true);
+  }
+  state.services = services
+    .map(normalizeService)
+    .filter((s) => s && !s.deletedAt)
+    .sort((a, b) => (a.sort ?? 50) - (b.sort ?? 50));
 
   applyTheme(state.settings.theme);
   state.ready = true;
@@ -671,5 +683,288 @@ export function avgPerActiveDay(list, kind = 'expense') {
 
 export { PALETTE };
 export { uid };
+
+/* ---------- Servicios: pantallas que vendo ----------
+ *
+ * Tres niveles, tal como es en la vida real:
+ *   servicio (Netflix) → cuenta real (correo) → puesto (perfil o miembro extra)
+ * El puesto se alquila a un cliente por N meses; la venta es quién está
+ * sentado ahí y hasta cuándo.
+ */
+
+export const SEED_SERVICES = [
+  { id: 's-netflix', name: 'Netflix', color: '#E50914', sort: 1 },
+  { id: 's-disney', name: 'Disney+', color: '#0A6CF5', sort: 2 },
+  { id: 's-crunchy', name: 'Crunchyroll', color: '#F47521', sort: 3 },
+  { id: 's-spotify', name: 'Spotify', color: '#1DB954', sort: 4 }
+];
+
+/** Precio por defecto de cada tipo de puesto, en centavos de dólar. */
+const DEFAULT_PROFILE_PRICE = 500; // $5
+const DEFAULT_EXTRA_PRICE = 600;   // $6
+
+export function normalizeService(s) {
+  if (!s) return null;
+  return {
+    ...s,
+    currency: s.currency === 'VES' ? 'VES' : 'USD',
+    profilePrice: Number.isFinite(Number(s.profilePrice)) ? Number(s.profilePrice) : DEFAULT_PROFILE_PRICE,
+    extraPrice: Number.isFinite(Number(s.extraPrice)) ? Number(s.extraPrice) : DEFAULT_EXTRA_PRICE,
+    sort: Number(s.sort) || 50
+  };
+}
+
+export function normalizeSub(s) {
+  if (!s) return null;
+  return {
+    ...s,
+    profiles: Math.max(0, Number(s.profiles) || 0),
+    extras: Math.max(0, Number(s.extras) || 0)
+  };
+}
+
+export function normalizeSlot(s) {
+  if (!s) return null;
+  return { ...s, type: s.type === 'extra' ? 'extra' : 'profile', index: Number(s.index) || 1 };
+}
+
+export function normalizeSale(s) {
+  if (!s) return null;
+  return { ...s, status: s.status === 'released' ? 'released' : 'active', months: Number(s.months) || 1 };
+}
+
+export async function listServices() {
+  const all = (await db.all('services')).map(normalizeService).filter((s) => s && !s.deletedAt);
+  return all.sort((a, b) => (a.sort ?? 50) - (b.sort ?? 50) || a.name.localeCompare(b.name));
+}
+
+export async function addService({ name, color = '#22D3EE', profilePrice, extraPrice, currency = 'USD' } = {}) {
+  const clean = String(name || '').trim().slice(0, 40);
+  if (!clean) throw new Error('poné el nombre del servicio');
+
+  const service = normalizeService({
+    id: uid(),
+    name: clean,
+    color,
+    currency,
+    profilePrice: profilePrice ?? DEFAULT_PROFILE_PRICE,
+    extraPrice: extraPrice ?? DEFAULT_EXTRA_PRICE,
+    sort: (await listServices()).length + 1,
+    createdAt: Date.now(),
+    deletedAt: null
+  });
+
+  await db.put('services', service, true);
+  notify('subs');
+  return service;
+}
+
+export async function updateService(id, patch) {
+  const cur = normalizeService(await db.get('services', id));
+  if (!cur) return null;
+  const next = normalizeService({ ...cur, ...patch, id, updatedAt: Date.now() });
+  await db.put('services', next, true);
+  notify('subs');
+  return next;
+}
+
+export async function deleteService(id) {
+  const cur = await db.get('services', id);
+  if (!cur) return;
+  await db.put('services', { ...cur, deletedAt: Date.now() }, true);
+  notify('subs');
+}
+
+export async function listSubs(serviceId = null) {
+  const all = (await db.all('subs')).map(normalizeSub).filter((s) => s && !s.deletedAt);
+  return serviceId ? all.filter((s) => s.serviceId === serviceId) : all;
+}
+
+/**
+ * Crea una cuenta real y sus puestos de una vez.
+ * Los "miembros extra" son los que da Netflix aparte de los perfiles.
+ */
+export async function addSub({ serviceId, email = '', profiles = 4, extras = 0 } = {}) {
+  if (!serviceId) throw new Error('falta el servicio');
+
+  const sub = normalizeSub({
+    id: uid(),
+    serviceId,
+    email: String(email || '').trim().slice(0, 120),
+    profiles,
+    extras,
+    createdAt: Date.now(),
+    deletedAt: null
+  });
+
+  await db.put('subs', sub, true);
+
+  const slots = [];
+  for (let i = 1; i <= sub.profiles; i++) {
+    slots.push({ id: uid(), subId: sub.id, type: 'profile', index: i, createdAt: Date.now() });
+  }
+  for (let i = 1; i <= sub.extras; i++) {
+    slots.push({ id: uid(), subId: sub.id, type: 'extra', index: i, createdAt: Date.now() });
+  }
+  if (slots.length) await db.bulkPut('slots', slots, true);
+
+  notify('subs');
+  return { sub, slots };
+}
+
+export async function listSlots(subId = null) {
+  const all = (await db.all('slots')).map(normalizeSlot).filter((s) => s && !s.deletedAt);
+  const list = subId ? all.filter((s) => s.subId === subId) : all;
+  return list.sort((a, b) => (a.type === b.type ? a.index - b.index : a.type === 'profile' ? -1 : 1));
+}
+
+export async function listSales() {
+  return (await db.all('sales')).map(normalizeSale).filter((s) => s && !s.deletedAt);
+}
+
+/** La venta que hoy ocupa ese puesto (si hay). */
+export function activeSaleOf(sales, slotId) {
+  return (sales || []).find((s) => s.slotId === slotId && s.status === 'active') || null;
+}
+
+/** ¿Puedo alquilar este puesto? El que está liberado sí. */
+export function isSlotFree(sales, slotId) {
+  return !activeSaleOf(sales, slotId);
+}
+
+/** Días que faltan para el vencimiento (negativo = ya venció). */
+export function daysToDue(sale, today = todayKey()) {
+  if (!sale?.dueDate) return null;
+  return Math.round((Date.parse(`${sale.dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+}
+
+/**
+ * Alquila un puesto. El vencimiento se calcula solo: inicio + meses.
+ * Si el puesto está ocupado, no deja.
+ */
+export async function sellSlot({ slotId, client, months = 1, priceCents, currency, startDay } = {}) {
+  const slot = normalizeSlot(await db.get('slots', slotId));
+  if (!slot) throw new Error('ese puesto no existe');
+
+  const sales = await listSales();
+  if (!isSlotFree(sales, slotId)) throw new Error('ese puesto ya está ocupado');
+
+  const sub = normalizeSub(await db.get('subs', slot.subId));
+  const service = normalizeService(await db.get('services', sub?.serviceId));
+  if (!service) throw new Error('falta el servicio');
+
+  const name = String(client || '').trim().slice(0, 60);
+  if (!name) throw new Error('poné el nombre del cliente');
+
+  const m = Math.max(1, Math.round(Number(months) || 1));
+  const start = startDay || todayKey();
+  const price = Number.isFinite(Number(priceCents))
+    ? Math.round(Number(priceCents))
+    : (slot.type === 'extra' ? service.extraPrice : service.profilePrice);
+
+  const sale = normalizeSale({
+    id: uid(),
+    slotId,
+    subId: slot.subId,
+    serviceId: service.id,
+    client: name,
+    months: m,
+    priceCents: price,
+    currency: currency || service.currency,
+    startDay: start,
+    dueDate: addPeriod(start, m),
+    paidAt: null,
+    paidTxId: null,
+    status: 'active',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    deletedAt: null
+  });
+
+  await db.put('sales', sale, true);
+  notify('subs');
+  return sale;
+}
+
+/** Renueva desde el vencimiento (no desde hoy), para no regalar ni perder días. */
+export async function renewSale(id, months = 1, { priceCents } = {}) {
+  const sale = normalizeSale(await db.get('sales', id));
+  if (!sale) throw new Error('esa venta no existe');
+
+  const m = Math.max(1, Math.round(Number(months) || 1));
+  const from = sale.dueDate || todayKey();
+  const next = normalizeSale({
+    ...sale,
+    months: m,
+    priceCents: Number.isFinite(Number(priceCents)) ? Math.round(Number(priceCents)) : sale.priceCents,
+    startDay: from,
+    dueDate: addPeriod(from, m),
+    paidAt: null,
+    paidTxId: null,
+    status: 'active',
+    renewedAt: Date.now(),
+    updatedAt: Date.now()
+  });
+
+  await db.put('sales', next, true);
+  notify('subs');
+  return next;
+}
+
+/** Suspende: libera el puesto pero queda el historial. */
+export async function releaseSale(id) {
+  const sale = normalizeSale(await db.get('sales', id));
+  if (!sale) return null;
+  const next = { ...sale, status: 'released', releasedAt: Date.now(), updatedAt: Date.now() };
+  await db.put('sales', next, true);
+  notify('subs');
+  return next;
+}
+
+/** Cobra la venta: registra el ingreso real en la cuenta elegida. */
+export async function paySale(id, { accountId, day, rate, rateSource } = {}) {
+  const sale = normalizeSale(await db.get('sales', id));
+  if (!sale) throw new Error('esa venta no existe');
+  if (sale.paidAt) throw new Error('esa venta ya está cobrada');
+
+  const tx = await addTx({
+    kind: 'income',
+    amountCents: sale.priceCents,
+    currency: sale.currency,
+    rate,
+    rateSource,
+    categoryId: 'i-other',
+    accountId,
+    note: `${sale.client} · ${serviceNameShort(sale)}`,
+    day: day || todayKey()
+  });
+
+  const next = {
+    ...sale,
+    paidAt: Date.now(),
+    paidDay: day || todayKey(),
+    paidTxId: tx.id,
+    updatedAt: Date.now()
+  };
+  await db.put('sales', next, true);
+  notify('subs');
+  return { sale: next, tx };
+}
+
+function serviceNameShort(sale) {
+  const s = normalizeService(state.services?.find((x) => x.id === sale.serviceId));
+  return s?.name || 'Servicio';
+}
+
+/** El estado de una venta, ya resuelto para mostrar. */
+export function saleStatus(sale, today = todayKey()) {
+  if (!sale) return 'free';
+  if (sale.status === 'released') return 'released';
+  const d = daysToDue(sale, today);
+  if (d === null) return 'active';
+  if (d < 0) return 'overdue';
+  if (d <= 2) return 'soon';
+  return 'active';
+}
 
 onChange(() => notify('db'));
