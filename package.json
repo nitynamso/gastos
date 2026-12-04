@@ -8,7 +8,10 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "check": "node tools/check-imports.mjs",
-    "test": "node tools/check-imports.mjs && node tests/logic.test.mjs && node tests/app.test.mjs && node tests/boot.test.mjs"
+    "test": "node tools/check-imports.mjs && node tests/logic.test.mjs && node tests/app.test.mjs && node tests/boot.test.mjs",
+    "keystore": "node tools/make-keystore.mjs",
+    "apk": "node tools/apk.mjs",
+    "apk:install": "node tools/apk.mjs --install"
   },
   "engines": {
     "node": ">=18"

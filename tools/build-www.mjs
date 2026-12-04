@@ -41,9 +41,23 @@ async function main() {
 
   await writeFile(indexPath, html, 'utf8');
 
+  // La app nativa tiene que mostrar su versión de verdad: es lo que el día de
+  // mañana compara el actualizador por internet contra version.json.
+  const cfg = await readFile(path.join(ROOT, 'native', 'config.xml'), 'utf8');
+  const ver = (cfg.match(/<widget[\s\S]*?\sversion="(\d+\.\d+\.\d+)"/) || [])[1];
+  if (!ver) throw new Error('No pude leer la versión de native/config.xml');
+
+  const settingsPath = path.join(DEST, 'js', 'screens', 'settings.js');
+  let settings = await readFile(settingsPath, 'utf8');
+  if (!/const APP_VERSION = '[^']*';/.test(settings)) {
+    throw new Error('No encontré APP_VERSION en js/screens/settings.js');
+  }
+  settings = settings.replace(/const APP_VERSION = '[^']*';/, `const APP_VERSION = '${ver}';`);
+  await writeFile(settingsPath, settings, 'utf8');
+
   const bytes = await du(DEST);
-  console.log(`native/www listo · ${(bytes / 1024).toFixed(0)} KB`);
-  console.log('  (cordova.js inyectado, manifest quitado)');
+  console.log(`native/www listo · ${(bytes / 1024).toFixed(0)} KB · v${ver}`);
+  console.log('  (cordova.js inyectado, manifest quitado, versión inyectada)');
 }
 
 async function du(dir) {

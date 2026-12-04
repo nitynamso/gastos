@@ -56,8 +56,9 @@ export function fmtCompact(cents, currency) {
   const v = Math.abs(cents) / 100;
   const sign = cents < 0 ? '-' : '';
   let out;
+  // Hasta 999.999 Bs se dice "mil": "Bs 0,1 M" no le dice nada a nadie.
   if (v >= 1_000_000_000) out = `${trim(v / 1_000_000_000)} millardos`;
-  else if (v >= 100_000) out = `${trim(v / 1_000_000)} M`;
+  else if (v >= 1_000_000) out = `${trim(v / 1_000_000)} M`;
   else if (v >= 10_000) out = `${Math.round(v / 1000)} mil`;
   else if (v >= 1000) out = `${trim(v / 1000)} mil`;
   else out = String(Math.round(v));

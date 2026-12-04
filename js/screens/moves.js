@@ -23,13 +23,21 @@ export async function render() {
 
   const groups = groupByDay(filtered);
   const isCurrentMonth = ui.month === monthKeyOf(todayKey(tz));
+  const netUsd = totals.incomeUsd - totals.expenseUsd;
+
+  // El subtítulo acompaña al filtro: si mirás ingresos, habla de ingresos.
+  const scope = ui.kind === 'income'
+    ? `${fmtVes(totals.incomeVes)} en ingresos · ${fmtUsd(totals.incomeUsd)}`
+    : ui.kind === 'expense'
+      ? `${fmtVes(totals.expenseVes)} en gastos · ${fmtUsd(totals.expenseUsd)}`
+      : `${fmtVes(totals.expenseVes)} en gastos`;
 
   return {
     html: `
       <header class="topbar">
         <div>
           <h1>Movimientos</h1>
-          <div class="sub">${fmtVes(totals.expenseVes)} en gastos · ${fmtUsd(totals.expenseUsd)}</div>
+          <div class="sub">${scope}</div>
         </div>
         <div class="top-actions">
           <button class="icon-btn" data-act="goto-month" data-dir="-1" aria-label="Mes anterior">${icon('back')}</button>
@@ -44,7 +52,7 @@ export async function render() {
         </div>
         <div style="text-align:right">
           <div class="num" style="font-size:16px;font-weight:700;color:${totals.netVes >= 0 ? 'var(--income)' : 'var(--text)'}">${signedVes(totals.netVes)}</div>
-          <div class="dim" style="font-size:11px">neto</div>
+          <div class="dim num" style="font-size:11px">${fmtUsd(netUsd)} · neto</div>
         </div>
       </div>
 
@@ -87,8 +95,9 @@ export async function render() {
       root.querySelectorAll('[data-kind]').forEach((btn) => {
         btn.addEventListener('click', () => {
           ui.kind = btn.dataset.kind;
-          root.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
-          repaint();
+          // El subtítulo y el resumen dependen del filtro: se repinta la
+          // pantalla entera (la búsqueda sí basta con repintar la lista).
+          refresh();
         });
       });
 
@@ -125,18 +134,37 @@ function paint(groups, filtered, shown) {
   const rows = groups.map(([day, list]) => {
     const t = sum(list);
     const net = t.incomeVes - t.expenseVes;
+    const netD = t.incomeUsd - t.expenseUsd;
     return `
       <div class="tx-day">
         <span class="d">${esc(relativeDay(day))} <span class="dim" style="font-weight:600">· ${esc(weekdayOf(day, true))}</span></span>
-        <span class="t num ${net > 0 ? 'amt-in' : ''}">${net !== 0 ? signedVes(net) : ''}</span>
+        <span class="t num ${net > 0 ? 'amt-in' : ''}">${net !== 0 ? `${signedVes(net)} <span class="dim" style="font-weight:600">${fmtUsd(netD)}</span>` : ''}</span>
       </div>
       ${list.map(txRow).join('')}`;
   }).join('');
 
+  // El resumen siempre muestra gastos e ingresos por separado, en Bs y en $.
+  const hasExp = shown.expenseVes > 0 || shown.expenseUsd > 0;
+  const hasInc = shown.incomeVes > 0 || shown.incomeUsd > 0;
+
+  const summary = (hasExp || hasInc) ? `
+    <div class="sum-row">
+      ${hasExp ? `<div class="sum-col">
+        <span class="k">Gastos</span>
+        <b class="num amt-out">${fmtVes(shown.expenseVes)}</b>
+        <i class="num">${fmtUsd(shown.expenseUsd)}</i>
+      </div>` : ''}
+      ${hasInc ? `<div class="sum-col">
+        <span class="k">Ingresos</span>
+        <b class="num amt-in">${fmtVes(shown.incomeVes)}</b>
+        <i class="num">${fmtUsd(shown.incomeUsd)}</i>
+      </div>` : ''}
+    </div>` : '';
+
   return `<div class="tx-list">${rows}</div>
-    <div class="between" style="padding:14px 4px 0;font-size:12px;color:var(--text-3);font-weight:600">
-      <span>${filtered.length} movimiento${filtered.length === 1 ? '' : 's'}</span>
-      <span class="num">${fmtVes(shown.expenseVes)} · ${fmtUsd(shown.expenseUsd)}</span>
+    ${summary}
+    <div style="padding:12px 4px 0;font-size:11.5px;color:var(--text-3);font-weight:600">
+      ${filtered.length} movimiento${filtered.length === 1 ? '' : 's'}${ui.kind === 'all' ? '' : ui.kind === 'income' ? ' de ingreso' : ' de gasto'}
     </div>`;
 }
 

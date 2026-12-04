@@ -32,7 +32,12 @@ if (Test-Path (Join-Path $localJdk "bin\javac.exe")) {
 
 $javaExe = Join-Path $env:JAVA_HOME "bin\java.exe"
 if (Test-Path $javaExe) {
+  # `java -version` escribe en stderr: con ErrorActionPreference=Stop eso mata el
+  # script. Se relaja solo para esta lectura.
+  $eap = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
   $jv = (& $javaExe -version 2>&1 | Select-Object -First 1) -replace '.*"([^"]+)".*', '$1'
+  $ErrorActionPreference = $eap
   $major = [int]($jv -split '\.')[0]
   if ($major -gt 24) {
     Write-Host "  Aviso: el JDK es Java $jv y Gradle 8.14.2 no soporta más de 24." -ForegroundColor Yellow
@@ -58,6 +63,12 @@ if (Test-Path $gradleBin) {
   Write-Host "Falta Gradle. Corre primero:  node ..\tools\get-gradle.mjs" -ForegroundColor Yellow
   exit 1
 }
+
+# Home propio de Gradle en el proyecto: no dependemos del ~/.gradle de cada PC
+# (en algunas tiene la librería nativa corrupta y Gradle no arranca).
+$gradleHome = Join-Path $root ".tools\gradle-home"
+if (-not (Test-Path $gradleHome)) { New-Item -ItemType Directory -Force -Path $gradleHome | Out-Null }
+$env:GRADLE_USER_HOME = $gradleHome
 
 Write-Host ""
 Write-Host "  JAVA_HOME    $env:JAVA_HOME"

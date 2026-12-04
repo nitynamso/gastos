@@ -1,11 +1,20 @@
-/* Tasas BCV y Binance.
-   Fuente: el endpoint propio /api/rates (Pages Function o servidor local).
+/* Tasas: BCV (oficial) y paralelo.
+   Fuente por defecto: https://ve.dolarapi.com/v1/dolares — devuelve el oficial y
+   el paralelo, y permite CORS, así que la web y el APK la llaman directo.
+   También acepta el endpoint propio (/api/rates) si se configura en Ajustes.
    Si no hay red, se usa la última tasa guardada y se marca como vencida.
-   Si el usuario define una tasa manual, esa manda. */
+   Si el usuario define una tasa manual, esa manda.
+
+   Nota sobre nombres: internamente la segunda tasa sigue llamándose `binance`
+   (así está guardada en IndexedDB y en cada movimiento desde la 1.0.0). Lo que
+   se muestra es "Promedio": hoy sale del paralelo de dolarapi. */
 
 import { db, onChange } from './db.js';
 import { state as storeState } from '../store.js';
 import { todayKey, addDays } from './dates.js';
+
+/** Endpoint público por defecto: una sola llamada trae oficial + paralelo. */
+export const DEFAULT_ENDPOINT = 'https://ve.dolarapi.com/v1/dolares';
 
 const FRESH_MS = 30 * 60 * 1000; // 30 minutos
 const SANE_MAX = 100_000_000;     // tasa absurda -> se descarta
@@ -41,19 +50,23 @@ function sane(n) {
 }
 
 function apiBase() {
-  // 1) URL absoluta configurada (obligatoria en Cordova/Capacitor, donde el
-  //    origen es file:// o https://localhost y no existe /api).
+  // 1) URL absoluta configurada en Ajustes (una Function propia, o cualquier
+  //    endpoint que devuelva el formato de la app).
   const custom = storeState.settings?.apiEndpoint?.trim();
   if (custom && /^https?:\/\//i.test(custom)) return custom.replace(/\?.*$/, '');
 
-  // 2) Mismo origen (web normal, o Cloudflare Pages con la Function).
-  try { return new URL('api/rates', document.baseURI).toString(); }
-  catch { return '/api/rates'; }
+  // 2) Por defecto, dolarapi: oficial + paralelo en una sola llamada.
+  return DEFAULT_ENDPOINT;
 }
 
-/** URL completa de consulta. Exportada para poder probarla. */
+const isDolarApi = (base) => /dolarapi\.com/i.test(base);
+
+/** URL completa de consulta. Exportada para poder probarla.
+ *  dolarapi solo publica la tasa del día: ahí no se manda fecha. */
 export function ratesUrl(dateKey) {
-  return `${apiBase()}?date=${dateKey}&tz=America/Caracas`;
+  const base = apiBase();
+  if (isDolarApi(base)) return base;
+  return `${base}?date=${dateKey}&tz=America/Caracas`;
 }
 
 /** Tasa utilizable para una fecha: la del día o, si no existe, la más cercana
@@ -79,7 +92,68 @@ export function effectiveRate(row, source) {
 }
 
 export function labelFor(source) {
-  return source === 'bcv' ? 'BCV' : source === 'manual' ? 'Manual' : 'Binance';
+  if (source === 'bcv') return 'BCV';
+  if (source === 'manual') return 'Manual';
+  // `binance` es el id viejo; lo que se muestra es el paralelo (promedio).
+  return 'Promedio';
+}
+
+/**
+ * Normaliza las dos formas de respuesta que acepta la app:
+ *
+ *   dolarapi (por defecto):
+ *     [ { fuente: 'oficial',  promedio: 934.2954, ... },
+ *       { fuente: 'paralelo', promedio: 1082.231865, ... } ]
+ *
+ *   endpoint propio (/api/rates, Function de Cloudflare o servidor local):
+ *     { bcv: { rate }, binance: { rate, buy, sell, spread_pct }, sources: [...] }
+ *
+ * @returns {{ bcv:number, paralelo:number, buy:number, sell:number,
+ *            spreadPct:number, source:string, updatedAt:string|null,
+ *            degraded:boolean, bcvStale:boolean, paraleloStale:boolean }}
+ */
+export function parseRatesPayload(data) {
+  if (!data) throw new Error('respuesta vacía');
+
+  if (Array.isArray(data)) {
+    const find = (fuente) => data.find((d) => String(d?.fuente || '').toLowerCase() === fuente);
+    const oficial = find('oficial');
+    const paralelo = find('paralelo');
+
+    const bcv = sane(Number(oficial?.promedio)) ? Number(oficial.promedio) : 0;
+    const rate = sane(Number(paralelo?.promedio)) ? Number(paralelo.promedio) : 0;
+    if (!bcv && !rate) throw new Error('respuesta sin tasas');
+
+    return {
+      bcv,
+      paralelo: rate,
+      buy: rate,
+      sell: rate,
+      spreadPct: 0,
+      source: 'dolarapi',
+      updatedAt: paralelo?.fechaActualizacion || oficial?.fechaActualizacion || null,
+      degraded: !bcv || !rate,
+      bcvStale: false,
+      paraleloStale: false
+    };
+  }
+
+  const bcv = sane(Number(data?.bcv?.rate)) ? Number(data.bcv.rate) : 0;
+  const rate = sane(Number(data?.binance?.rate)) ? Number(data.binance.rate) : 0;
+  if (!bcv && !rate) throw new Error('respuesta sin tasas');
+
+  return {
+    bcv,
+    paralelo: rate,
+    buy: sane(Number(data?.binance?.buy)) ? Number(data.binance.buy) : rate,
+    sell: sane(Number(data?.binance?.sell)) ? Number(data.binance.sell) : rate,
+    spreadPct: Number(data?.binance?.spread_pct) || 0,
+    source: data?.sources?.[0] || 'api',
+    updatedAt: null,
+    degraded: !!data?.degraded,
+    bcvStale: !!data?.bcv?.stale,
+    paraleloStale: !!data?.binance?.stale
+  };
 }
 
 export function ageLabel(ms) {
@@ -144,22 +218,23 @@ export async function refresh({ force = false } = {}) {
     const data = await res.json();
     if (data?.offline) throw new Error('sin red');
 
-    const bcv = sane(data?.bcv?.rate) ? data.bcv.rate : 0;
-    const binance = sane(data?.binance?.rate) ? data.binance.rate : 0;
-    if (!bcv && !binance) throw new Error('respuesta sin tasas');
+    const parsed = parseRatesPayload(data);
 
+    // Las claves se guardan como siempre (`binance`) para no romper las tasas
+    // ni los movimientos ya registrados. Lo que se ve es "Promedio".
     const row = {
       date: todayKey(),
-      bcv,
-      binance,
-      binanceBuy: sane(data?.binance?.buy) ? data.binance.buy : binance,
-      binanceSell: sane(data?.binance?.sell) ? data.binance.sell : binance,
-      spreadPct: Number(data?.binance?.spread_pct) || 0,
+      bcv: parsed.bcv,
+      binance: parsed.paralelo,
+      binanceBuy: parsed.buy,
+      binanceSell: parsed.sell,
+      spreadPct: parsed.spreadPct,
       fetchedAt: Date.now(),
-      source: data?.sources?.[0] || 'api',
-      degraded: !!data?.degraded,
-      bcvStale: !!data?.bcv?.stale,
-      binanceStale: !!data?.binance?.stale
+      source: parsed.source,
+      degraded: parsed.degraded,
+      bcvStale: parsed.bcvStale,
+      binanceStale: parsed.paraleloStale,
+      apiUpdatedAt: parsed.updatedAt
     };
 
     await db.put('rates', row, true);

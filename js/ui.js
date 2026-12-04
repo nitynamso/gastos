@@ -199,7 +199,7 @@ if (typeof document !== 'undefined') {
 
 /* ---------- Onda táctil (ripple) ---------- */
 const RIPPLE_SEL = '.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, ' +
-  '.seg button, .capture-slot, .amount-cur';
+  '.seg button, .capture-slot';
 
 function spawnInk(e) {
   const host = e.target?.closest?.(RIPPLE_SEL);

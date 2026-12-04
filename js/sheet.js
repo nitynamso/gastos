@@ -1,10 +1,16 @@
 /* Hojas (bottom sheets) de la app: registro rápido, tasa y detalle. */
 
-import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit } from './store.js';
+import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt } from './store.js';
 import { db } from './lib/db.js';
-import { todayKey, addDays, relativeDay, fmtLong } from './lib/dates.js';
-import { fmtUsd, fmtVes, fmtRate, fmtRateInput, convert } from './lib/money.js';
+import { todayKey, addDays, relativeDay, fmtLong, dueLabel } from './lib/dates.js';
+import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
 import { appendKey, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
+import { parseQuickBatch, suggestCategories, lastWord } from './lib/quick.js';
+import { computeFrequent } from './lib/frequent.js';
+import { recognizeText, ocrAvailable } from './lib/ocr.js';
+import { parseReceipt } from './lib/receipt.js';
+import { analyzeReceipt, refineReceipt, toJpegBase64, getKey as getAiKey } from './lib/ai.js';
+import { getRules, learnFromDiff, mergeRules, saveRules } from './lib/learn.js';
 import { esc, icon, glyph, openSheet, toast, haptic, confirmSheet, money } from './ui.js';
 import * as R from './lib/rates.js';
 
@@ -120,6 +126,8 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
     note: tx?.note || '',
     rateSource: tx?.rateSource || state.settings.rateSource || 'binance',
     rateTouched: false,
+    /** true solo si el usuario tocó una categoría a mano. */
+    categoryTouched: false,
     shot: null,
     removeShot: false
   };
@@ -132,6 +140,19 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
   let rateInfo = await resolveRate(draft.day, draft.rateSource);
   let previewUrl = null;
   let unsubscribeRates = null;
+  let lastOcrText = '';
+
+  // Lo que se repite (últimos 90 días), para repetirlo en un toque.
+  const recent90 = await db.listTx({ start: addDays(todayKey(tz), -90), end: todayKey(tz) });
+  const freq = {
+    expense: computeFrequent(recent90, { kind: 'expense', limit: 5 }),
+    income: computeFrequent(recent90, { kind: 'income', limit: 5 })
+  };
+
+  // ¿Hay clave de DeepSeek para ofrecer "Ordenar con IA"?
+  const aiReady = !!(await getAiKey());
+  // Lo que ya corrigió antes: se aplica solo y se le recuerda al modelo.
+  let aiRules = aiReady ? await getRules() : [];
 
   const body = `
     <div class="kind-toggle" role="tablist" aria-label="Tipo de movimiento" style="margin-bottom:4px">
@@ -142,39 +163,77 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
     <div class="amount-display">
       <div class="amount-line">
         <span class="num amount-val is-zero" data-amount>0</span>
-        <button class="amount-cur num" data-cur aria-label="Cambiar moneda">${draft.currency === 'USD' ? '$' : 'Bs'}</button>
+      </div>
+      <div class="seg accent cur-switch" data-cur-switch data-single role="group" aria-label="¿En qué moneda es el monto?">
+        <button data-cur="VES" aria-selected="${draft.currency === 'VES'}">Bs</button>
+        <button data-cur="USD" aria-selected="${draft.currency === 'USD'}">$</button>
       </div>
       <div class="amount-conv" data-conv></div>
     </div>
 
-    <div class="field" style="margin-top:6px;margin-bottom:2px">
+    <button class="capture-slot" data-cap-toggle data-single style="margin-top:4px">
+      <span class="ph">${icon('camera')}</span>
+      <span class="grow" data-cap-label>${ocrAvailable() ? 'Escanear el recibo' : 'Adjuntar captura (opcional)'}</span>
+      ${icon('chevron', 'chev')}
+    </button>
+    <input type="file" accept="image/*" capture="environment" data-file hidden />
+    <div data-cap-preview style="margin-top:9px"></div>
+    <div data-ocr class="dim" style="font-size:11px;line-height:1.45;margin-top:6px"></div>
+    ${aiReady ? `<button class="btn btn-sm" data-ai-order style="display:none;margin-top:10px">
+      ${icon('spark')} Ordenar con IA
+    </button>` : ''}
+
+    ${editing ? '' : `
+    <div class="field" style="margin:8px 0 6px">
+      <div style="position:relative">
+        <input class="input" data-quick autocomplete="off" spellcheck="false" enterkeyhint="done"
+               placeholder="O escribí: 35k mercado, 20$ cena" style="padding-right:42px" />
+        <span style="position:absolute;right:13px;top:50%;transform:translateY(-50%);color:var(--text-3);display:flex;pointer-events:none">
+          ${icon('edit')}
+        </span>
+      </div>
+      <div class="chips" data-sugg style="display:none;margin-top:8px"></div>
+      <div class="settings-group" data-batch style="display:none;margin-top:8px"></div>
+      <div data-ai-refine style="display:none;margin-top:10px">
+        <div style="position:relative">
+          <input class="input" data-refine autocomplete="off" spellcheck="false" enterkeyhint="send"
+                 placeholder='Corregí: "la galleta es personal, lo de Aurora es ingreso"'
+                 style="padding-right:42px" />
+          <span style="position:absolute;right:13px;top:50%;transform:translateY(-50%);color:var(--text-3);display:flex;pointer-events:none">
+            ${icon('spark')}
+          </span>
+        </div>
+        <div class="dim" data-refine-note style="font-size:11px;margin-top:6px;line-height:1.45">
+          Hablale normal: reacomoda la lista sin volver a leer la foto.
+        </div>
+      </div>
+    </div>`}
+
+    <div class="field" data-single data-freq-wrap style="margin-top:2px;margin-bottom:0">
+      <span class="field-label">Frecuentes</span>
+      <div class="chips" data-freq-list></div>
+    </div>
+
+    <div class="field" data-single style="margin-top:6px;margin-bottom:2px">
       <div class="chips" data-chips></div>
     </div>
 
-    <div class="keypad" role="group" aria-label="Teclado numérico">
+    <div class="keypad" data-single role="group" aria-label="Teclado numérico">
       ${['1','2','3','4','5','6','7','8','9'].map((d) => `<button class="key" data-key="${d}">${d}</button>`).join('')}
       <button class="key" data-key="," aria-label="Coma decimal">,</button>
       <button class="key" data-key="0">0</button>
       <button class="key aux" data-key="back" aria-label="Borrar (mantén para limpiar)">${icon('back')}</button>
     </div>
 
-    <div class="chips" style="margin-top:10px">
+    <div class="chips" data-single style="margin-top:10px">
       <button class="chip" data-day="${todayKey(tz)}" aria-pressed="${draft.day === todayKey(tz)}">Hoy</button>
       <button class="chip" data-day="${addDays(todayKey(tz), -1)}" aria-pressed="${draft.day === addDays(todayKey(tz), -1)}">Ayer</button>
       <button class="chip" data-open-date aria-label="Elegir otra fecha">
         ${icon('calendar')} <span data-date-label>${esc(fmtLong(draft.day))}</span>
       </button>
     </div>
-    <input type="date" data-date value="${draft.day}" max="${todayKey(tz)}" tabindex="-1"
+    <input type="date" data-date data-single value="${draft.day}" max="${todayKey(tz)}" tabindex="-1"
            aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;border:0;padding:0" />
-
-    <button class="capture-slot" data-cap-toggle style="margin-top:12px">
-      <span class="ph">${icon('camera')}</span>
-      <span class="grow" data-cap-label>Adjuntar captura (opcional)</span>
-      ${icon('chevron', 'chev')}
-    </button>
-    <input type="file" accept="image/*" capture="environment" data-file hidden />
-    <div data-cap-preview style="margin-top:9px"></div>
 
     <div data-extra hidden>
       <div class="field">
@@ -192,12 +251,12 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         <span class="field-label">Tasa aplicada</span>
         <div class="seg" data-rateseg style="max-width:260px">
           <button data-rate="bcv" aria-selected="${draft.rateSource === 'bcv'}">BCV</button>
-          <button data-rate="binance" aria-selected="${draft.rateSource === 'binance'}">Binance</button>
+          <button data-rate="binance" aria-selected="${draft.rateSource === 'binance'}">Promedio</button>
         </div>
       </div>
     </div>
 
-    <button class="link" data-more style="margin:14px auto 2px;display:flex;justify-content:center">Más opciones</button>
+    <button class="link" data-more data-single style="margin:14px auto 2px;display:flex;justify-content:center">Más opciones</button>
     <div style="height:10px"></div>
   `;
 
@@ -212,13 +271,14 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
       const amtEl = root.querySelector('[data-amount]');
       const convEl = root.querySelector('[data-conv]');
       const chipsEl = root.querySelector('[data-chips]');
-      const curBtn = root.querySelector('[data-cur]');
+      const curSwitch = root.querySelector('[data-cur-switch]');
       const extra = root.querySelector('[data-extra]');
       const footNote = root.querySelector('[data-foot-note]');
       const saveBtn = root.querySelector('[data-save]');
       const dateLabel = root.querySelector('[data-date-label]');
       const dateInput = root.querySelector('[data-date]');
       const rateSeg = root.querySelector('[data-rateseg]');
+      const quickEl = root.querySelector('[data-quick]');
 
       function renderChips() {
         const list = catsOf(draft.kind);
@@ -231,11 +291,23 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
 
       function cents() { return rawToCents(draft.raw); }
 
+      /** Deja visible la categoría elegida cuando la fila está scrolleada. */
+      function revealCategory() {
+        const chip = chipsEl.querySelector(`[data-cat="${draft.categoryId}"]`);
+        try { chip?.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (_) { /* noop */ }
+      }
+
+      let isBatchMode = false;
+
       function renderAmount() {
+        if (isBatchMode) return; // el total del lote manda
         const v = cents();
         amtEl.textContent = formatRaw(draft.raw);
         amtEl.classList.toggle('is-zero', v === 0);
-        curBtn.textContent = draft.currency === 'USD' ? '$' : 'Bs';
+
+        curSwitch.querySelectorAll('[data-cur]').forEach((b) => {
+          b.setAttribute('aria-selected', String(b.dataset.cur === draft.currency));
+        });
 
         const rate = rateInfo.rate;
         if (!rate) {
@@ -246,7 +318,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
           convEl.innerHTML = `≈ <b>${fmtUsd(convert(v, 'VES', 'USD', rate))}</b>`;
         }
 
-        const srcLabel = draft.rateSource === 'bcv' ? 'BCV' : draft.rateSource === 'manual' ? 'manual' : 'Binance';
+        const srcLabel = draft.rateSource === 'bcv' ? 'BCV' : draft.rateSource === 'manual' ? 'manual' : 'Promedio';
         footNote.textContent = rate
           ? `Tasa ${srcLabel}: ${fmtRate(rate)} Bs/USD · queda fija`
           : 'Configura la tasa para poder guardar';
@@ -282,12 +354,36 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
           draft.kind = kbtn.dataset.kind;
           root.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-selected', String(b === kbtn)));
           renderChips();
+          renderFreq();
           renderAmount();
           return;
         }
 
-        if (e.target.closest('[data-cur]')) {
-          draft.currency = draft.currency === 'VES' ? 'USD' : 'VES';
+        // "Lo de siempre": rellena la hoja con ese movimiento.
+        const freqBtn = e.target.closest('[data-freq]');
+        if (freqBtn) {
+          const item = (freq[draft.kind] || []).find((f) => f.key === freqBtn.dataset.freq);
+          if (item) {
+            draft.raw = centsToRaw(item.amountCents);
+            draft.currency = item.currency;
+            draft.categoryId = item.categoryId;
+            draft.categoryTouched = true;
+            draft.note = item.note;
+            const noteEl = root.querySelector('[data-note]');
+            if (noteEl) noteEl.value = item.note;
+            if (quickEl) quickEl.value = '';
+            haptic(10);
+            renderChips();
+            revealCategory();
+            renderQuick(false);
+          }
+          return;
+        }
+
+        const curBtn = e.target.closest('[data-cur]');
+        if (curBtn) {
+          if (curBtn.dataset.cur === draft.currency) return;
+          draft.currency = curBtn.dataset.cur;
           haptic(8);
           renderAmount();
           return;
@@ -296,6 +392,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         const catBtn = e.target.closest('[data-cat]');
         if (catBtn) {
           draft.categoryId = catBtn.dataset.cat;
+          draft.categoryTouched = true;
           chipsEl.querySelectorAll('[data-cat]').forEach((b) => b.setAttribute('aria-pressed', String(b === catBtn)));
           haptic(6);
           return;
@@ -344,7 +441,17 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
           draft.shot = null;
           draft.removeShot = true;
           root.querySelector('[data-cap-preview]').innerHTML = '';
-          root.querySelector('[data-cap-label]').textContent = 'Adjuntar captura (opcional)';
+          root.querySelector('[data-ocr]').textContent = '';
+          root.querySelector('[data-cap-label]').textContent = ocrAvailable() ? 'Escanear el recibo' : 'Adjuntar captura (opcional)';
+          const aiBtn = root.querySelector('[data-ai-order]');
+          if (aiBtn) aiBtn.style.display = 'none';
+          return;
+        }
+
+        // "Ordenar con IA": manda la foto al modelo y arma la lista.
+        const aiBtn = e.target.closest('[data-ai-order]');
+        if (aiBtn) {
+          await orderWithAi(aiBtn);
           return;
         }
 
@@ -398,10 +505,53 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
               <span class="grow">Captura lista · ${(blob.size / 1024).toFixed(0)} KB</span>
               <button class="icon-btn sm ghost" data-remove-shot aria-label="Quitar">${icon('close')}</button>
             </div>`;
-          root.querySelector('[data-cap-label]').textContent = 'Cambiar captura';
+          root.querySelector('[data-cap-label]').textContent = ocrAvailable() ? 'Cambiar foto' : 'Cambiar captura';
+
+          await readReceipt(blob);
+
+          // Con foto adjunta ya se puede ofrecer el ordenamiento por IA.
+          const aiBtn = root.querySelector('[data-ai-order]');
+          if (aiBtn) aiBtn.style.display = '';
         } catch (err) {
           console.error('[captura]', err);
           toast('No pudimos procesar la imagen', 'warn');
+        }
+      }
+
+      /**
+       * Lee el total del recibo con el OCR y prellena el monto.
+       * Solo existe en el APK; en la web no hace nada.
+       */
+      async function readReceipt(blob) {
+        if (!ocrAvailable()) return;
+
+        const ocrEl = root.querySelector('[data-ocr]');
+        if (ocrEl) ocrEl.textContent = 'Leyendo el recibo…';
+
+        const { text, error } = await recognizeText(blob);
+        lastOcrText = text || '';
+        const parsed = text ? parseReceipt(text) : null;
+
+        if (parsed && parsed.amountCents > 0) {
+          draft.raw = centsToRaw(parsed.amountCents);
+          if (parsed.currency) draft.currency = parsed.currency;
+
+          // El comercio va a la nota si el usuario no escribió una.
+          if (parsed.merchant && !draft.note) {
+            draft.note = parsed.merchant;
+            const noteEl = root.querySelector('[data-note]');
+            if (noteEl) noteEl.value = parsed.merchant;
+          }
+
+          renderAmount();
+          haptic(12);
+          if (ocrEl) ocrEl.innerHTML = `${icon('check')} Leí: <b>${esc(parsed.line)}</b>`;
+          toast(`Recibo leído · ${fmtMoney(parsed.amountCents, parsed.currency)}`);
+        } else {
+          if (ocrEl) ocrEl.textContent = error
+            ? `No pude leer la foto (${error})`
+            : 'No encontré un total en la foto · escribilo a mano';
+          toast('No pude leer el monto del recibo', 'warn');
         }
       }
 
@@ -412,6 +562,8 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
       });
 
       async function save() {
+        if (isBatchMode) return saveBatch();
+
         const v = cents();
         // Al editar, la tasa original manda: solo se recalcula si el usuario la
         // cambia a mano o mueve el movimiento a otro día.
@@ -476,7 +628,443 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         renderAmount();
       });
 
+      /* ---------- Entrada por texto: uno o varios movimientos ---------- */
+
+      const suggEl = root.querySelector('[data-sugg]');
+      const batchEl = root.querySelector('[data-batch]');
+      const singleEls = [...root.querySelectorAll('[data-single]')]
+        .map((el) => ({ el, display: el.style.display }));
+      let batchEntries = [];
+      let aiRaw = null;
+      let qTimer = null;
+      let suggBusy = false;
+
+      const allCats = () => [...catsOf('expense'), ...catsOf('income')];
+
+      function setBatchMode(on) {
+        isBatchMode = on;
+        // Se guarda el display original de cada uno: algunos traen display:flex
+        // en el style y ponerlo en '' lo borraría al volver.
+        singleEls.forEach(({ el, display }) => { el.style.display = on ? 'none' : display; });
+        batchEl.style.display = on ? '' : 'none';
+        if (!on) { batchEl.innerHTML = ''; renderFreq(); }
+
+        // El botón de IA vive fuera de [data-single] porque arranca oculto.
+        const aiBtn = root.querySelector('[data-ai-order]');
+        if (aiBtn) aiBtn.style.display = on || !draft.shot ? 'none' : '';
+
+        // El campo para corregir con palabras solo tiene sentido sobre una
+        // lista que armó el modelo.
+        const refineEl = root.querySelector('[data-ai-refine]');
+        if (refineEl) {
+          refineEl.style.display = on && aiRaw ? '' : 'none';
+          if (!on) {
+            const input = refineEl.querySelector('[data-refine]');
+            if (input) input.value = '';
+          }
+        }
+      }
+
+      /** Chips de "lo de siempre", según el tipo (gasto o ingreso). */
+      function renderFreq() {
+        const wrap = root.querySelector('[data-freq-wrap]');
+        const el = root.querySelector('[data-freq-list]');
+        if (!wrap || !el) return;
+
+        const items = freq[draft.kind] || [];
+        if (!items.length) {
+          wrap.style.display = 'none';
+          el.innerHTML = '';
+          return;
+        }
+
+        wrap.style.display = '';
+        el.innerHTML = items.map((f) => {
+          const c = cat(f.categoryId);
+          const label = f.note || c.name;
+          const amount = f.amountCents % 100 === 0
+            ? fmtMoney(f.amountCents, f.currency, { decimals: 0 })
+            : fmtMoney(f.amountCents, f.currency);
+          return `<button class="chip" data-freq="${esc(f.key)}">
+            <span>${glyph(c.icon)}</span>${esc(label)}<span class="n">${esc(amount)}</span>
+          </button>`;
+        }).join('');
+      }
+
+      function renderSuggestions() {
+        if (!quickEl) return;
+        const tail = lastWord(quickEl.value);
+        const hits = tail ? suggestCategories(tail.word, catsOf(draft.kind)) : [];
+
+        // Si ya está escrito el nombre completo no hay nada que sugerir.
+        const exact = hits.length === 1 && hits[0].name.toLowerCase() === tail.word.toLowerCase();
+
+        if (!hits.length || exact) {
+          suggEl.style.display = 'none';
+          suggEl.innerHTML = '';
+          return;
+        }
+        suggEl.style.display = '';
+        suggEl.innerHTML = hits.slice(0, 8).map((c) => `
+          <button class="chip" data-complete="${esc(c.id)}">
+            <span>${glyph(c.icon)}</span>${esc(c.name)}
+          </button>`).join('');
+      }
+
+      /** Si lo escrito encaja con una sola categoría, se completa sola. */
+      function autocomplete() {
+        if (!quickEl) return;
+        const tail = lastWord(quickEl.value);
+        if (!tail) return;
+        const hits = suggestCategories(tail.word, catsOf(draft.kind));
+        if (hits.length !== 1) return;
+        const name = hits[0].name;
+        if (quickEl.value.slice(tail.at) === name) return;
+        quickEl.value = quickEl.value.slice(0, tail.at) + name;
+      }
+
+      async function applySingle(parsed, withNote) {
+        if (!parsed.amountCents && !parsed.categoryId && !parsed.day && !parsed.currency && !parsed.kind) return;
+
+        if (parsed.kind && parsed.kind !== draft.kind) {
+          draft.kind = parsed.kind;
+          root.querySelectorAll('[data-kind]').forEach((b) => {
+            b.setAttribute('aria-selected', String(b.dataset.kind === draft.kind));
+          });
+          renderChips();
+        }
+
+        if (parsed.amountCents > 0) draft.raw = centsToRaw(parsed.amountCents);
+        if (parsed.currency) draft.currency = parsed.currency;
+
+        if (parsed.day && parsed.day !== draft.day) {
+          draft.day = parsed.day;
+          dateLabel.textContent = fmtLong(draft.day);
+          dateInput.value = draft.day;
+          root.querySelectorAll('[data-day]').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.day === draft.day));
+          });
+          rateInfo = await resolveRate(draft.day, draft.rateSource);
+        }
+
+        if (parsed.categoryId) {
+          const list = catsOf(draft.kind);
+          // Si la categoría adivinada no existe en este tipo, se respeta la actual.
+          if (list.some((c) => c.id === parsed.categoryId)) {
+            draft.categoryId = parsed.categoryId;
+            chipsEl.querySelectorAll('[data-cat]').forEach((b) => {
+              b.setAttribute('aria-pressed', String(b.dataset.cat === draft.categoryId));
+            });
+          }
+        }
+
+        // La nota se aplica al confirmar, no mientras se escribe: si no,
+        // quedarían pedazos de palabra a medio tipear.
+        if (withNote) {
+          draft.note = parsed.note;
+          const noteEl = root.querySelector('[data-note]');
+          if (noteEl) noteEl.value = parsed.note;
+        }
+
+        renderAmount();
+      }
+
+      /** Lista de lo que se va a guardar cuando hay más de un movimiento. */
+      function renderBatch(entries, leftovers, hint = '') {
+        const rate = rateInfo.rate || 0;
+        // Categoría de reserva: la que eligió a mano, o "Otros" si no tocó nada.
+        const fallbackCat = draft.categoryTouched ? draft.categoryId : 'c-other';
+        let ves = 0;
+        let usd = 0;
+
+        for (const e of entries) {
+          const cur = e.currency || draft.currency;
+          if (cur === 'USD') {
+            ves += convert(e.amountCents, 'USD', 'VES', rate);
+            usd += e.amountCents;
+          } else {
+            ves += e.amountCents;
+            usd += convert(e.amountCents, 'VES', 'USD', rate);
+          }
+        }
+
+        amtEl.textContent = centsToDisplay(ves);
+        amtEl.classList.remove('is-zero');
+        convEl.innerHTML = rate > 0
+          ? `≈ <b>${fmtUsd(usd)}</b> · ${entries.length} movimiento${entries.length === 1 ? '' : 's'}`
+          : `${entries.length} movimiento${entries.length === 1 ? '' : 's'} · falta la tasa`;
+
+        const hintRow = hint
+          ? `<div class="set-row">
+               <span class="ic" style="color:var(--accent)">${icon('spark')}</span>
+               <span class="grow">
+                 <span class="t">${esc(hint)}</span>
+                 <span class="s">Revisá antes de guardar</span>
+               </span>
+             </div>`
+          : '';
+
+        batchEl.innerHTML = hintRow + entries.map((e) => {
+          // Si el movimiento no trae categoría, se muestra la de reserva: es la
+          // que se va a guardar.
+          const c = cat(e.categoryId || fallbackCat);
+          const cur = e.currency || draft.currency;
+          const day = e.day || todayKey(tz);
+          const when = day === todayKey(tz) ? '' : ` · ${relativeDay(day)}`;
+          return `
+            <div class="set-row">
+              <span class="ic">${glyph(c.icon)}</span>
+              <span class="grow">
+                <span class="t">${esc(e.note || c.name)}</span>
+                <span class="s">${esc(c.name)}${esc(when)}</span>
+              </span>
+              <span class="v num">${esc(fmtMoney(e.amountCents, cur))}</span>
+            </div>`;
+        }).join('') + (leftovers.length
+          ? `<div class="set-row">
+               <span class="ic" style="color:var(--warn)">${icon('alert')}</span>
+               <span class="grow">
+                 <span class="t">No entendí</span>
+                 <span class="s" style="white-space:normal">${esc(leftovers.join(' · '))}</span>
+               </span>
+             </div>`
+          : '');
+
+        saveBtn.disabled = !(rate > 0) || !entries.length;
+        saveBtn.style.opacity = saveBtn.disabled ? '.45' : '1';
+      }
+
+      async function renderQuick(withNote) {
+        if (!quickEl) return;
+        renderSuggestions();
+
+        const text = quickEl.value.trim();
+        if (!text) {
+          batchEntries = [];
+          setBatchMode(false);
+          saveBtn.textContent = editing ? 'Guardar cambios' : 'Guardar';
+          renderAmount();
+          return;
+        }
+
+        const { entries, leftovers } = parseQuickBatch(text, {
+          today: todayKey(tz),
+          cats: allCats()
+        });
+
+        const many = entries.length >= 2 || (entries.length >= 1 && leftovers.length >= 1);
+
+        if (many) {
+          batchEntries = entries;
+          setBatchMode(true);
+          renderBatch(entries, leftovers);
+          saveBtn.textContent = `Guardar ${entries.length}`;
+          // Con varios movimientos la sugerencia de categoría no aplica.
+          suggEl.style.display = 'none';
+          suggEl.innerHTML = '';
+          return;
+        }
+
+        batchEntries = [];
+        setBatchMode(false);
+        saveBtn.textContent = editing ? 'Guardar cambios' : 'Guardar';
+        if (entries.length === 1) await applySingle(entries[0], withNote);
+        else renderAmount();
+      }
+
+      /** Carga en la lista de lote lo que devolvió el modelo. */
+      function applyAiItems(items, meta) {
+        aiRaw = meta?.raw || aiRaw;
+
+        batchEntries = items.map((it) => ({
+          amountCents: it.amountCents,
+          currency: it.currency || draft.currency,
+          categoryId: it.categoryId,
+          kind: it.kind || draft.kind,
+          note: it.note,
+          day: todayKey(tz)
+        }));
+
+        setBatchMode(true);
+        renderBatch(batchEntries, [], meta?.merchant ? `Recibo de ${meta.merchant}` : 'Leído por IA');
+        saveBtn.textContent = `Guardar ${batchEntries.length}`;
+        suggEl.style.display = 'none';
+        suggEl.innerHTML = '';
+      }
+
+      /** Fase 3: el usuario corrige con sus palabras y se rehace la lista. */
+      async function refineWithAi() {
+        const input = root.querySelector('[data-refine]');
+        const note = root.querySelector('[data-refine-note]');
+        if (!input || !note) return;
+
+        const said = input.value.trim();
+        if (!said) return;
+        if (!aiRaw) { toast('Primero ordená el recibo con IA', 'warn'); return; }
+
+        input.disabled = true;
+        note.textContent = 'Aplicando…';
+
+        try {
+          const res = await refineReceipt({
+            raw: aiRaw,
+            instruction: said,
+            categories: allCats(),
+            currency: draft.currency,
+            rules: aiRules
+          });
+
+          if (!res.ok) {
+            note.textContent = `No pude aplicarlo: ${res.error}`;
+            return;
+          }
+
+          // Fase 4: si cambió la clasificación, se guarda para la próxima.
+          const learned = learnFromDiff(aiRaw, res.raw);
+          if (learned.length) {
+            aiRules = await saveRules(mergeRules(aiRules, learned));
+          }
+
+          applyAiItems(res.data.items, { ...res.data, raw: res.raw });
+          input.value = '';
+          note.textContent = learned.length
+            ? `Listo · aprendí ${learned.length === 1 ? '1 regla' : `${learned.length} reglas`} para la próxima`
+            : 'Listo. Si falta algo, corregilo otra vez.';
+          haptic(12);
+        } catch (err) {
+          console.error('[ia refine]', err);
+          note.textContent = 'Falló la corrección';
+        } finally {
+          input.disabled = false;
+          input.focus();
+        }
+      }
+
+      /** Manda la foto al modelo y arma los movimientos para revisar. */
+      async function orderWithAi(btn) {
+        if (!draft.shot) { toast('Primero sacá la foto del recibo', 'warn'); return; }
+
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `${icon('clock')} Analizando…`;
+
+        try {
+          const imageBase64 = await toJpegBase64(draft.shot);
+          const res = await analyzeReceipt({
+            imageBase64,
+            ocrText: lastOcrText,
+            categories: allCats(),
+            currency: draft.currency,
+            rules: aiRules
+          });
+
+          if (!res.ok) {
+            toast(`No pude ordenarlo: ${res.error}`, 'warn');
+            return;
+          }
+
+          applyAiItems(res.data.items, { ...res.data, raw: res.raw });
+          haptic(14);
+          toast(`${res.data.items.length} movimiento${res.data.items.length === 1 ? '' : 's'} · revisá y guardá`);
+        } catch (err) {
+          console.error('[ia]', err);
+          toast('Falló el análisis', 'warn');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = original;
+        }
+      }
+
+      /** Guarda todos los movimientos del lote, cada uno con la tasa de su día. */
+      async function saveBatch() {
+        saveBtn.disabled = true;
+        const fallbackCat = draft.categoryTouched ? draft.categoryId : 'c-other';
+        try {
+          const rates = new Map();
+          for (const e of batchEntries) {
+            const day = e.day || todayKey(tz);
+            if (!rates.has(day)) rates.set(day, await resolveRate(day, draft.rateSource));
+            const info = rates.get(day);
+            if (!(info.rate > 0)) throw new Error('falta la tasa del día');
+
+            await addTx({
+              kind: e.kind || draft.kind,
+              amountCents: e.amountCents,
+              currency: e.currency || draft.currency,
+              rate: info.rate,
+              rateSource: draft.rateSource,
+              categoryId: e.categoryId || fallbackCat,
+              accountId: draft.accountId,
+              note: e.note,
+              day
+            });
+          }
+          haptic(20);
+          toast(`${batchEntries.length} movimiento${batchEntries.length === 1 ? '' : 's'} guardado${batchEntries.length === 1 ? '' : 's'}`);
+          sheet.close();
+        } catch (err) {
+          console.error(err);
+          saveBtn.disabled = false;
+          toast(err.message || 'No se pudo guardar', 'warn');
+        }
+      }
+
+      if (quickEl) {
+        quickEl.addEventListener('input', () => {
+          clearTimeout(qTimer);
+          // Al escribir una coma ya se cierra el movimiento anterior: ahí sí
+          // conviene completar la categoría.
+          if (/,\s*$/.test(quickEl.value)) {
+            autocomplete();
+            renderQuick(true);
+            return;
+          }
+          qTimer = setTimeout(() => renderQuick(false), 300);
+        });
+
+        quickEl.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          clearTimeout(qTimer);
+          autocomplete();
+          renderQuick(true);
+        });
+
+        quickEl.addEventListener('blur', () => {
+          if (suggBusy) return; // estaba tocando una sugerencia
+          clearTimeout(qTimer);
+          autocomplete();
+          renderQuick(true);
+        });
+
+        // Corrección por palabras sobre la lista que armó la IA.
+        const refineElInput = root.querySelector('[data-refine]');
+        refineElInput?.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          refineWithAi();
+        });
+
+        // Tocar una sugerencia completa la palabra.
+        suggEl.addEventListener('pointerdown', () => {
+          suggBusy = true;
+          setTimeout(() => { suggBusy = false; }, 300);
+        });
+
+        suggEl.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-complete]');
+          if (!btn || !quickEl) return;
+          const c = cat(btn.dataset.complete);
+          const tail = lastWord(quickEl.value);
+          if (!tail || !c) return;
+          quickEl.value = quickEl.value.slice(0, tail.at) + c.name;
+          quickEl.focus();
+          renderQuick(true);
+        });
+      }
+
       renderChips();
+      renderFreq();
       renderAmount();
     },
     onClose() {
@@ -497,7 +1085,7 @@ export async function openTxDetail(tx) {
   let objectUrl = null;
   if (shot?.blob) objectUrl = URL.createObjectURL(shot.blob);
 
-  const rateLabel = tx.rateSource === 'bcv' ? 'BCV' : tx.rateSource === 'manual' ? 'Manual' : 'Binance';
+  const rateLabel = tx.rateSource === 'bcv' ? 'BCV' : tx.rateSource === 'manual' ? 'Manual' : 'Promedio';
 
   openSheet({
     title: 'Detalle',
@@ -560,7 +1148,7 @@ export async function openRateSheet() {
   const today = todayKey(state.settings.tz);
   const coverage = await R.coverage();
 
-  // Diferencia real entre el BCV y lo que se consigue en Binance.
+  // Diferencia real entre el BCV y el paralelo (promedio).
   const gapPct = st.bcv > 0 && st.binance > 0
     ? ((st.binance - st.bcv) / st.bcv) * 100
     : 0;
@@ -577,7 +1165,7 @@ export async function openRateSheet() {
         <span class="field-label">¿Cuál uso al registrar?</span>
         <div class="seg" data-applyseg>
           <button data-apply-src="bcv" aria-selected="${state.settings.rateSource === 'bcv'}">BCV</button>
-          <button data-apply-src="binance" aria-selected="${state.settings.rateSource === 'binance'}">Binance</button>
+          <button data-apply-src="binance" aria-selected="${state.settings.rateSource === 'binance'}">Promedio</button>
         </div>
       </div>
 
@@ -586,13 +1174,13 @@ export async function openRateSheet() {
         <input class="input num" id="r-bcv" data-bcv inputmode="decimal" placeholder="0,00" value="${esc(fmtRateInput(st.bcv))}" />
       </div>
       <div class="field">
-        <label class="field-label" for="r-bin">Binance P2P (Bs por USD)</label>
+        <label class="field-label" for="r-bin">Paralelo · promedio (Bs por USD)</label>
         <input class="input num" id="r-bin" data-bin inputmode="decimal" placeholder="0,00" value="${esc(fmtRateInput(st.binance))}" />
       </div>
 
       ${gapPct ? `<div class="dim" style="font-size:12px;margin-top:8px">
-        Binance está <b style="color:${gapPct > 0 ? 'var(--warn)' : 'var(--income)'}">${gapPct > 0 ? '+' : ''}${gapPct.toFixed(1)}%</b>
-        ${gapPct > 0 ? 'por encima' : 'por debajo'} del BCV · spread P2P ${st.spreadPct.toFixed(2)}%
+        El paralelo está <b style="color:${gapPct > 0 ? 'var(--warn)' : 'var(--income)'}">${gapPct > 0 ? '+' : ''}${gapPct.toFixed(1)}%</b>
+        ${gapPct > 0 ? 'por encima' : 'por debajo'} del BCV${st.spreadPct > 0 ? ` · spread ${st.spreadPct.toFixed(2)}%` : ''}
       </div>` : ''}
 
       <div class="settings-group" style="margin-top:16px">
@@ -653,9 +1241,597 @@ export async function openRateSheet() {
 
         await R.setManual(today, { bcv, binance: bin });
         await saveSettings({ rateSource: applySrc });
-        toast(`Tasa guardada · se aplica ${applySrc === 'bcv' ? 'BCV' : 'Binance'}`);
+        toast(`Tasa guardada · se aplica ${applySrc === 'bcv' ? 'BCV' : 'Promedio'}`);
         api.close();
       });
+    }
+  });
+}
+
+/* ---------- Deudas ---------- */
+
+/**
+ * Anotar o editar una deuda. No es un gasto: no toca los totales todavía.
+ */
+export async function openDebtSheet({ debt = null, dir = null } = {}) {
+  const editing = !!debt;
+  const tz = state.settings.tz;
+  const today = todayKey(tz);
+
+  // El lado manda las palabras: no es lo mismo deber que prestar.
+  const side = debt?.dir || dir || state.settings.debtsView || 'owe';
+  const meDeben = side === 'owed';
+
+  const draft = {
+    what: debt?.what || '',
+    raw: debt ? centsToPlain(debt.amountCents) : '',
+    currency: debt?.currency || state.settings.defaultCurrency || 'VES',
+    categoryId: debt?.categoryId || 'c-other',
+    dueDate: debt?.dueDate || null,
+    note: debt?.note || ''
+  };
+
+  const body = `
+    <div class="field" style="margin-bottom:4px">
+      <label class="field-label" for="d-what">${meDeben ? '¿Qué te deben?' : '¿Qué debes?'}</label>
+      <input class="input" id="d-what" data-what maxlength="120" enterkeyhint="next"
+             placeholder="${meDeben ? 'Ej. Le presté a…' : 'Ej. Alquiler de diciembre · Pedro'}"
+             value="${esc(draft.what)}" />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="d-amount">Monto</label>
+      <div class="row" style="gap:8px;align-items:center">
+        <input class="input num grow" id="d-amount" data-amount inputmode="decimal" placeholder="0,00"
+               value="${esc(draft.raw)}" style="font-size:21px;font-weight:700" />
+        <div class="seg accent" data-cur-switch role="group" aria-label="Moneda de la deuda" style="max-width:132px;flex:none">
+          <button data-cur="VES" aria-selected="${draft.currency === 'VES'}">Bs</button>
+          <button data-cur="USD" aria-selected="${draft.currency === 'USD'}">$</button>
+        </div>
+      </div>
+      <div class="dim num" data-conv style="font-size:12.5px;margin-top:7px;min-height:16px"></div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">Categoría</span>
+      <div class="chips" data-chips></div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">${meDeben ? '¿Cuándo te la pagan? (opcional)' : '¿Cuándo la pagas? (opcional)'}</span>
+      <div class="chips">
+        <button class="chip" data-due="none" aria-pressed="${!draft.dueDate}">Sin fecha</button>
+        <button class="chip" data-due="pick" aria-pressed="${!!draft.dueDate}">
+          ${icon('calendar')} <span data-due-label>${draft.dueDate ? esc(fmtLong(draft.dueDate)) : 'Elegir fecha'}</span>
+        </button>
+      </div>
+      <input type="date" data-date value="${draft.dueDate || ''}" tabindex="-1" aria-hidden="true"
+             style="position:absolute;width:1px;height:1px;opacity:0;border:0;padding:0" />
+    </div>
+
+    <div class="field" style="padding-bottom:12px">
+      <label class="field-label" for="d-note">Nota (opcional)</label>
+      <input class="input" id="d-note" data-note maxlength="240" enterkeyhint="done"
+             placeholder="${meDeben ? 'Ej. le presté para la medicina' : 'Ej. me prestó para la medicina'}"
+             value="${esc(draft.note)}" />
+    </div>
+  `;
+
+  openSheet({
+    title: editing ? (meDeben ? 'Editar' : 'Editar deuda') : (meDeben ? 'Anotar que me deben' : 'Nueva deuda'),
+    body,
+    foot: `<button class="btn btn-primary btn-block" data-save>${editing ? 'Guardar cambios' : (meDeben ? 'Anotar' : 'Anotar deuda')}</button>`,
+    onMount(root, api) {
+      const amtEl = root.querySelector('[data-amount]');
+      const convEl = root.querySelector('[data-conv]');
+      const chipsEl = root.querySelector('[data-chips]');
+      const curSwitch = root.querySelector('[data-cur-switch]');
+      const dueLabel = root.querySelector('[data-due-label]');
+      const dueButtons = root.querySelectorAll('[data-due]');
+      const dateInput = root.querySelector('[data-date]');
+      const saveBtn = root.querySelector('[data-save]');
+
+      function renderChips() {
+        chipsEl.innerHTML = catsOf('expense').map((c) => `
+          <button class="chip" data-cat="${esc(c.id)}" aria-pressed="${c.id === draft.categoryId}">
+            <span>${glyph(c.icon)}</span>${esc(c.name)}
+          </button>`).join('');
+      }
+
+      function syncCurrency() {
+        curSwitch.querySelectorAll('[data-cur]').forEach((b) => {
+          b.setAttribute('aria-selected', String(b.dataset.cur === draft.currency));
+        });
+      }
+
+      let convToken = 0;
+      async function renderConv() {
+        const cents = parseAmountToCents(amtEl.value);
+        syncCurrency();
+        saveBtn.disabled = !(cents > 0);
+
+        const token = ++convToken;
+        if (!(cents > 0)) { convEl.textContent = ''; return; }
+
+        const info = await resolveRate(today, state.settings.rateSource);
+        if (token !== convToken) return;
+
+        if (!(info.rate > 0)) {
+          convEl.textContent = 'Falta la tasa del día · podés anotarla igual';
+          return;
+        }
+        convEl.innerHTML = draft.currency === 'USD'
+          ? `≈ <b>${fmtVes(convert(cents, 'USD', 'VES', info.rate))}</b> a la tasa de hoy`
+          : `≈ <b>${fmtUsd(convert(cents, 'VES', 'USD', info.rate))}</b> a la tasa de hoy`;
+      }
+
+      function syncDue() {
+        dueButtons.forEach((b) => b.setAttribute('aria-pressed', String(
+          b.dataset.due === 'none' ? !draft.dueDate : !!draft.dueDate
+        )));
+        dueLabel.textContent = draft.dueDate ? fmtLong(draft.dueDate) : 'Elegir fecha';
+        dateInput.value = draft.dueDate || '';
+      }
+
+      root.addEventListener('click', async (e) => {
+        const cur = e.target.closest('[data-cur]');
+        if (cur) {
+          if (cur.dataset.cur === draft.currency) return;
+          draft.currency = cur.dataset.cur;
+          haptic(8);
+          renderConv();
+          return;
+        }
+
+        const cbtn = e.target.closest('[data-cat]');
+        if (cbtn) {
+          draft.categoryId = cbtn.dataset.cat;
+          chipsEl.querySelectorAll('[data-cat]').forEach((b) => b.setAttribute('aria-pressed', String(b === cbtn)));
+          haptic(6);
+          return;
+        }
+
+        const due = e.target.closest('[data-due]');
+        if (due) {
+          if (due.dataset.due === 'none') {
+            draft.dueDate = null;
+            syncDue();
+            return;
+          }
+          openDatePicker();
+          return;
+        }
+
+        if (e.target.closest('[data-save]')) await save();
+      });
+
+      function openDatePicker() {
+        try {
+          if (typeof dateInput.showPicker === 'function') { dateInput.showPicker(); return; }
+        } catch (_) { /* algunos navegadores lo bloquean */ }
+        dateInput.focus();
+        dateInput.click();
+      }
+
+      dateInput.addEventListener('change', () => {
+        draft.dueDate = dateInput.value || null;
+        syncDue();
+      });
+
+      amtEl.addEventListener('input', renderConv);
+
+      async function save() {
+        const cents = parseAmountToCents(amtEl.value);
+        if (!(cents > 0)) { toast('Escribe el monto', 'warn'); return; }
+        const what = root.querySelector('[data-what]').value.trim();
+        if (!what) { toast(meDeben ? 'Escribe qué te deben' : 'Escribe qué debes', 'warn'); return; }
+
+        const info = await resolveRate(today, state.settings.rateSource);
+        const payload = {
+          what,
+          amountCents: cents,
+          currency: draft.currency,
+          categoryId: draft.categoryId,
+          dir: side,
+          dueDate: draft.dueDate,
+          note: root.querySelector('[data-note]').value,
+          rateRef: info.rate,
+          rateRefSource: state.settings.rateSource
+        };
+
+        saveBtn.disabled = true;
+        try {
+          if (editing) {
+            await updateDebt(debt.id, payload);
+            toast('Deuda actualizada');
+          } else {
+            await addDebt(payload);
+            haptic(16);
+            toast(meDeben ? 'Anotado · todavía no es un ingreso' : 'Deuda anotada · todavía no es un gasto');
+          }
+          api.close();
+        } catch (err) {
+          saveBtn.disabled = false;
+          toast(err.message || 'No se pudo guardar', 'warn');
+        }
+      }
+
+      renderChips();
+      syncDue();
+      renderConv();
+    }
+  });
+}
+
+/** Detalle de una deuda: saldo, abonos hechos y la acción de abonar. */
+export async function openDebtDetail(input) {
+  const debt = normalizeDebt(input);
+  const c = cat(debt.categoryId);
+  const rate = (R.effectiveRate(R.state, state.settings.rateSource) || debt.rateRef || 0);
+  const today = todayKey(state.settings.tz);
+
+  const abonado = debtPaidCents(debt);
+  const saldo = debtRemainingCents(debt);
+  const settled = saldo === 0 && abonado > 0;
+  const overdue = !settled && debt.dueDate && debt.dueDate < today;
+  const meDeben = debt.dir === 'owed';
+  const quien = meDeben ? 'cobro' : 'abono';
+
+  const converted = debt.currency === 'USD'
+    ? fmtVes(convert(saldo, 'USD', 'VES', rate))
+    : fmtUsd(convert(saldo, 'VES', 'USD', rate));
+
+  const payments = [...debt.payments]
+    .sort((a, b) => String(b.day).localeCompare(String(a.day)) || (b.createdAt || 0) - (a.createdAt || 0));
+
+  const statusPill = settled
+    ? `<span class="pill ok">${meDeben ? 'Cobrada' : 'Pagada'}</span>`
+    : overdue
+      ? `<span class="pill warn">${meDeben ? 'Atrasada' : 'Vencida'}</span>`
+      : abonado > 0
+        ? `<span class="pill">${meDeben ? 'Cobrada en parte' : 'Abonada en parte'}</span>`
+        : '<span class="pill">Sin pagar</span>';
+
+  openSheet({
+    title: meDeben ? 'Me deben' : 'Deuda',
+    body: `
+      <div style="text-align:center;padding:6px 0 14px">
+        <div class="tx-ico lg" style="width:56px;height:56px;margin:0 auto 10px;background:${c.color}1a;border-color:${c.color}33">${glyph(c.icon)}</div>
+        <div class="num" style="font-size:30px;font-weight:720;letter-spacing:-.04em;color:${settled ? 'var(--text-2)' : 'var(--text)'}">
+          ${esc(fmtMoney(saldo > 0 ? saldo : debt.amountCents, debt.currency))}
+        </div>
+        <div class="dim" style="margin-top:3px;font-size:12px">
+          ${saldo > 0
+            ? `saldo pendiente${abonado > 0 ? ` · de ${esc(fmtMoney(debt.amountCents, debt.currency))}` : ''}`
+            : (meDeben ? 'cobrada' : 'deuda saldada')}
+        </div>
+        <div class="dim num" style="margin-top:4px">${rate > 0 ? `≈ ${esc(converted)}` : 'sin tasa'}</div>
+        <div style="margin-top:8px">${statusPill}</div>
+      </div>
+
+      <div class="settings-group">
+        <div class="set-row"><span class="ic">${icon('note')}</span><span class="grow"><span class="t" style="white-space:normal">${esc(debt.what)}</span><span class="s">${meDeben ? 'Me deben' : 'Deuda'}</span></span></div>
+        <div class="set-row"><span class="ic">${glyph(c.icon)}</span><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${meDeben ? 'Categoría del ingreso al cobrar' : 'Categoría del gasto al abonar'}</span></span></div>
+        ${debt.dueDate ? `<div class="set-row"><span class="ic">${icon('calendar')}</span><span class="grow"><span class="t">${esc(fmtLong(debt.dueDate))}</span><span class="s">${esc(dueLabel(debt.dueDate, state.settings.tz))}</span></span></div>` : ''}
+        ${debt.note ? `<div class="set-row"><span class="ic">${icon('file')}</span><span class="grow"><span class="t" style="white-space:normal">${esc(debt.note)}</span><span class="s">Nota</span></span></div>` : ''}
+        ${abonado > 0 ? `<div class="set-row"><span class="ic">${icon('check')}</span><span class="grow"><span class="t">Abonado ${esc(fmtMoney(abonado, debt.currency))}</span><span class="s">${settled ? (meDeben ? 'Ya cuenta como ingreso' : 'Ya cuenta como gasto') : `Falta ${esc(fmtMoney(saldo, debt.currency))}`}</span></span></div>` : ''}
+      </div>
+
+      ${payments.length ? `
+        <section class="sec" style="margin-top:16px">
+          <div class="sec-head"><span class="sec-title">${meDeben ? 'Cobros' : 'Abonos'}</span><span class="dim" style="font-size:11.5px">${payments.length}</span></div>
+          <div class="settings-group">
+            ${payments.map((p) => `
+              <div class="set-row">
+                <span class="ic">${icon('check')}</span>
+                <span class="grow">
+                  <span class="t num">${esc(fmtMoney(p.amountCents, debt.currency))}</span>
+                  <span class="s">${esc(fmtLong(p.day))}${p.rate > 0 ? ` · tasa ${fmtRate(p.rate)}` : ''}</span>
+                </span>
+                <button class="icon-btn sm ghost" data-del-payment="${esc(p.id)}" aria-label="Borrar ${quien}">${icon('trash')}</button>
+              </div>`).join('')}
+          </div>
+        </section>` : ''}
+
+      ${saldo > 0 ? `<p class="dim" style="font-size:11.5px;line-height:1.5;margin-top:14px">
+        Cada ${quien} registra ${meDeben ? 'un ingreso' : 'un gasto'} con la tasa de ese día. La deuda sigue
+        pendiente hasta que el saldo llegue a cero.
+      </p>` : ''}
+
+      ${payments.length === 0 ? `<button class="link" data-del style="margin:16px auto 0;display:flex;justify-content:center;color:var(--expense)">Borrar ${meDeben ? 'lo que me deben' : 'deuda'}</button>` : ''}
+      <div style="height:12px"></div>
+    `,
+    foot: saldo > 0
+      ? `<div class="row" style="gap:8px">
+           <button class="btn grow" data-edit>${icon('edit')} Editar</button>
+           <button class="btn grow btn-primary" data-pay>${icon('plus')} ${meDeben ? 'Cobrar' : 'Abonar'}</button>
+         </div>`
+      : `<div class="row" style="gap:8px">
+           <button class="btn grow" data-unpay>Volver a pendiente</button>
+         </div>`,
+    onMount(root, api) {
+      root.querySelector('[data-pay]')?.addEventListener('click', () => {
+        api.close();
+        setTimeout(() => openPayDebtSheet(debt), 180);
+      });
+
+      root.querySelector('[data-edit]')?.addEventListener('click', () => {
+        api.close();
+        setTimeout(() => openDebtSheet({ debt }), 180);
+      });
+
+      root.querySelectorAll('[data-del-payment]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const ok = await confirmSheet({
+            title: `¿Borrar este ${quien}?`,
+            message: `Se borra el ${meDeben ? 'ingreso' : 'gasto'} que generó y el saldo de la deuda vuelve a subir.`,
+            confirm: `Borrar ${quien}`
+          });
+          if (!ok) return;
+          await removeDebtPayment(debt.id, btn.dataset.delPayment);
+          toast(`${meDeben ? 'Cobro' : 'Abono'} borrado`);
+          api.close();
+          const fresh = await getDebt(debt.id);
+          if (fresh) setTimeout(() => openDebtDetail(fresh), 200);
+        });
+      });
+
+      root.querySelector('[data-unpay]')?.addEventListener('click', async () => {
+        const ok = await confirmSheet({
+          title: '¿Volver a pendiente?',
+          message: 'Se borran todos los abonos de esta deuda y los gastos que generaron. Vuelve a quedar como nueva.',
+          confirm: 'Volver a pendiente'
+        });
+        if (!ok) return;
+        await unpayDebt(debt.id);
+        toast('La deuda volvió a pendiente');
+        api.close();
+      });
+
+      root.querySelector('[data-del]')?.addEventListener('click', async () => {
+        const ok = await confirmSheet({
+          title: '¿Borrar deuda?',
+          message: `Se elimina "${debt.what}" de tus deudas. No afecta tus gastos, porque todavía no era uno.`,
+          confirm: 'Borrar'
+        });
+        if (!ok) return;
+        await deleteDebt(debt.id);
+        toast('Deuda borrada');
+        api.close();
+      });
+    }
+  });
+}
+
+/** Abonar: registra un gasto por la parte que se paga, con la tasa del día. */
+export async function openPayDebtSheet(input) {
+  const debt = normalizeDebt(input);
+  const tz = state.settings.tz;
+  const today = todayKey(tz);
+
+  const abonado = debtPaidCents(debt);
+  const saldo = debtRemainingCents(debt);
+
+  // Cobrar (me deben) es plata que entra; pagar (debo) es plata que sale.
+  const esCobro = debt.dir === 'owed';
+  const accounts = state.accounts || [];
+  const selectedAcc = debt.accountId || state.settings.lastAccountId || accounts[0]?.id || 'a-cash';
+
+  const draft = {
+    day: today,
+    rateSource: state.settings.rateSource === 'bcv' ? 'bcv' : 'binance',
+    raw: centsToPlain(saldo),
+    accountId: selectedAcc
+  };
+
+  let rateInfo = await resolveRate(draft.day, draft.rateSource);
+
+  const body = `
+    <div style="text-align:center;padding:2px 0 14px">
+      <div class="dim" style="font-size:12.5px">${esc(debt.what)}</div>
+      <div class="num" style="font-size:29px;font-weight:720;letter-spacing:-.04em;margin-top:4px">
+        ${esc(fmtMoney(saldo, debt.currency))}
+      </div>
+      <div class="dim" style="font-size:12px;margin-top:3px">
+        ${abonado > 0
+          ? `saldo pendiente · ya abonaste ${esc(fmtMoney(abonado, debt.currency))} de ${esc(fmtMoney(debt.amountCents, debt.currency))}`
+          : 'saldo pendiente'}
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="p-amount">${esCobro ? '¿Cuánto te pagó?' : '¿Cuánto abonás?'}</label>
+      <div class="row" style="gap:8px">
+        <input class="input num grow" id="p-amount" data-amount inputmode="decimal"
+               value="${esc(draft.raw)}" style="font-size:20px;font-weight:700" />
+        <button class="btn btn-sm" data-all style="flex:none">Todo</button>
+      </div>
+      <div class="dim num" data-conv style="font-size:12.5px;margin-top:7px;min-height:16px"></div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">${esCobro ? '¿En qué cuenta te la pagaron?' : '¿De qué cuenta salió?'}</span>
+      <div class="chips" data-acc style="flex-wrap:wrap">
+        ${accounts.map((a) => `
+          <button class="chip" data-acc-id="${esc(a.id)}" aria-pressed="${a.id === draft.accountId}">
+            ${glyph(a.icon || 'wallet')} ${esc(a.name)}
+          </button>`).join('')}
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">${esCobro ? '¿Cuándo te la pagaron?' : '¿Cuándo la pagaste?'}</span>
+      <div class="chips">
+        <button class="chip" data-day="${today}" aria-pressed="true">Hoy</button>
+        <button class="chip" data-day="${addDays(today, -1)}" aria-pressed="false">Ayer</button>
+        <button class="chip" data-open-date aria-label="Elegir otra fecha">
+          ${icon('calendar')} <span data-date-label>Otra fecha</span>
+        </button>
+      </div>
+      <input type="date" data-date value="${today}" max="${today}" tabindex="-1" aria-hidden="true"
+             style="position:absolute;width:1px;height:1px;opacity:0;border:0;padding:0" />
+    </div>
+
+    <div class="field" style="padding-bottom:8px">
+      <span class="field-label">Tasa que se usará</span>
+      <div class="seg" data-rateseg style="max-width:260px">
+        <button data-rate="bcv" aria-selected="${draft.rateSource === 'bcv'}">BCV</button>
+        <button data-rate="binance" aria-selected="${draft.rateSource === 'binance'}">Promedio</button>
+      </div>
+    </div>
+
+    <p class="dim" style="font-size:11.5px;line-height:1.5;padding:6px 2px 0">
+      Cada ${esCobro ? 'cobro registra un ingreso' : 'abono registra un gasto'} con la tasa de ese día.
+      ${esCobro ? 'La deuda sigue pendiente' : 'La deuda sigue pendiente'} hasta que el saldo llegue a cero.
+    </p>
+    <div style="height:8px"></div>
+  `;
+
+  openSheet({
+    title: esCobro ? 'Cobrar lo que me deben' : 'Abonar a la deuda',
+    body,
+    foot: `
+      <div class="row" style="gap:8px">
+        <button class="btn grow" data-cancel>Cancelar</button>
+        <button class="btn grow btn-primary" data-confirm>${esCobro ? 'Cobrar' : 'Abonar'}</button>
+      </div>`,
+    onMount(root, api) {
+      const amtEl = root.querySelector('[data-amount]');
+      const convEl = root.querySelector('[data-conv]');
+      const rateSeg = root.querySelector('[data-rateseg]');
+      const dateLabel = root.querySelector('[data-date-label]');
+      const dateInput = root.querySelector('[data-date]');
+      const confirmBtn = root.querySelector('[data-confirm]');
+
+      /** Lo que se va a abonar, sin pasarse del saldo. */
+      function amountNow() {
+        return Math.min(saldo, Math.max(0, parseAmountToCents(amtEl.value)));
+      }
+
+      function renderConv() {
+        // Nunca más que el saldo: si se pasa, se corrige el campo.
+        if (parseAmountToCents(amtEl.value) > saldo) amtEl.value = centsToPlain(saldo);
+
+        const amount = amountNow();
+        const r = rateInfo.rate;
+        const label = draft.rateSource === 'bcv' ? 'BCV' : 'Promedio';
+
+        confirmBtn.textContent = esCobro
+          ? (amount >= saldo ? 'Cobrar todo' : 'Cobrar')
+          : (amount >= saldo ? 'Pagar todo' : 'Abonar');
+
+        if (!(r > 0)) {
+          convEl.innerHTML = `Falta la tasa del día · <button class="link" style="font-size:12.5px" data-fix-rate>fijarla</button>`;
+          confirmBtn.disabled = true;
+          return;
+        }
+        if (!(amount > 0)) {
+          convEl.textContent = '';
+          confirmBtn.disabled = true;
+          return;
+        }
+
+        const other = debt.currency === 'USD'
+          ? fmtVes(convert(amount, 'USD', 'VES', r))
+          : fmtUsd(convert(amount, 'VES', 'USD', r));
+        const restante = saldo - amount;
+
+        convEl.innerHTML = `≈ <b>${esc(other)}</b> · tasa ${label} ${fmtRate(r)}` +
+          (restante > 0
+            ? ` · quedarían ${esc(fmtMoney(restante, debt.currency))}`
+            : ' · salda la deuda');
+        confirmBtn.disabled = false;
+      }
+
+      root.addEventListener('click', async (e) => {
+        const accBtn = e.target.closest('[data-acc-id]');
+        if (accBtn) {
+          draft.accountId = accBtn.dataset.accId;
+          root.querySelectorAll('[data-acc-id]').forEach((b) => b.setAttribute('aria-pressed', String(b === accBtn)));
+          haptic(6);
+          return;
+        }
+
+        const dayBtn = e.target.closest('[data-day]');
+        if (dayBtn) {
+          draft.day = dayBtn.dataset.day;
+          root.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(b === dayBtn)));
+          dateLabel.textContent = 'Otra fecha';
+          dateInput.value = draft.day;
+          rateInfo = await resolveRate(draft.day, draft.rateSource);
+          renderConv();
+          return;
+        }
+
+        if (e.target.closest('[data-open-date]')) {
+          try {
+            if (typeof dateInput.showPicker === 'function') dateInput.showPicker();
+            else { dateInput.focus(); dateInput.click(); }
+          } catch (_) { dateInput.focus(); dateInput.click(); }
+          return;
+        }
+
+        const rateBtn = e.target.closest('[data-rate]');
+        if (rateBtn) {
+          draft.rateSource = rateBtn.dataset.rate;
+          rateSeg.querySelectorAll('[data-rate]').forEach((b) => b.setAttribute('aria-selected', String(b === rateBtn)));
+          rateInfo = await resolveRate(draft.day, draft.rateSource);
+          renderConv();
+          return;
+        }
+
+        if (e.target.closest('[data-fix-rate]')) {
+          api.close();
+          setTimeout(openRateSheet, 180);
+          return;
+        }
+
+        if (e.target.closest('[data-cancel]')) { api.close(); return; }
+
+        if (e.target.closest('[data-all]')) {
+          amtEl.value = centsToPlain(saldo);
+          renderConv();
+          return;
+        }
+
+        if (e.target.closest('[data-confirm]')) {
+          if (!(rateInfo.rate > 0)) { toast('Falta la tasa del día', 'warn'); return; }
+          const amount = amountNow();
+          if (!(amount > 0)) { toast('Escribe cuánto abonás', 'warn'); return; }
+
+          confirmBtn.disabled = true;
+          try {
+            const { tx, remaining } = await payDebt(debt.id, {
+              amountCents: amount,
+              day: draft.day,
+              rate: rateInfo.rate,
+              rateSource: draft.rateSource,
+              accountId: draft.accountId
+            });
+            haptic(20);
+            toast(remaining === 0
+              ? `${esCobro ? 'Cobrada' : 'Deuda saldada'} · se registró ${fmtVes(tx.amountVes)}`
+              : `${esCobro ? 'Cobro' : 'Abono'} de ${fmtVes(tx.amountVes)} registrado · falta ${fmtMoney(remaining, debt.currency)}`);
+            api.close();
+          } catch (err) {
+            confirmBtn.disabled = false;
+            toast(err.message || 'No se pudo abonar', 'warn');
+          }
+        }
+      });
+
+      amtEl.addEventListener('input', renderConv);
+
+      dateInput.addEventListener('change', async () => {
+        if (!dateInput.value) return;
+        draft.day = dateInput.value;
+        dateLabel.textContent = fmtLong(draft.day);
+        root.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        rateInfo = await resolveRate(draft.day, draft.rateSource);
+        renderConv();
+      });
+
+      renderConv();
     }
   });
 }

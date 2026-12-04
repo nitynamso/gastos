@@ -4,6 +4,9 @@ import { state, saveSettings, cat, catsOf } from '../store.js';
 import { db, uid } from '../lib/db.js';
 import { esc, icon, glyph, toast, openSheet, confirmSheet, download, stamp, haptic } from '../ui.js';
 import * as R from '../lib/rates.js';
+import { getKey, setKey, maskKey, testConnection } from '../lib/ai.js';
+import { getRules } from '../lib/learn.js';
+import { PRESETS, swatchFor } from '../lib/palette.js';
 import { refresh } from '../router.js';
 
 const APP_VERSION = '1.0.0';
@@ -15,6 +18,8 @@ export async function render() {
   const txCount = (await db.all('tx')).filter((t) => !t.deletedAt).length;
   const coverage = await R.coverage();
   const p = state.persistence;
+  const aiMask = maskKey(await getKey());
+  const aiRules = await getRules();
 
   // Diagnóstico de entorno: sirve para verificar en el teléfono que el
   // WebView permite IndexedDB y si el plugin de cámara está presente.
@@ -41,21 +46,26 @@ export async function render() {
       </div>
 
       <div class="field">
-        <span class="field-label">Moneda al registrar</span>
+        <span class="field-label">Moneda con la que abre el registro</span>
         <div class="seg" data-seg="defaultCurrency">
           <button data-val="VES" aria-selected="${s.defaultCurrency === 'VES'}">Bolívares</button>
           <button data-val="USD" aria-selected="${s.defaultCurrency === 'USD'}">Dólares</button>
         </div>
+        <span class="dim" style="font-size:11.5px;display:block;margin-top:7px">
+          Se actualiza sola con la última moneda que uses. Puedes cambiarla en el
+          propio registro, con el selector Bs / $ debajo del monto.
+        </span>
       </div>
 
       <div class="field">
         <span class="field-label">Tasa que uso por defecto</span>
         <div class="seg" data-seg="rateSource">
-          <button data-val="binance" aria-selected="${s.rateSource === 'binance'}">Binance</button>
+          <button data-val="binance" aria-selected="${s.rateSource === 'binance'}">Promedio</button>
           <button data-val="bcv" aria-selected="${s.rateSource === 'bcv'}">BCV</button>
         </div>
         <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
-          Binance refleja lo que consigues en la calle; BCV es la referencia oficial.
+          El promedio es el paralelo: lo que consigues en la calle. BCV es la
+          referencia oficial.
         </p>
       </div>
 
@@ -69,13 +79,40 @@ export async function render() {
       </div>
 
       <div class="field">
+        <span class="field-label">Color de la app</span>
+        <div class="chips" data-palette style="gap:8px;flex-wrap:wrap;overflow:visible">
+          ${PRESETS.map((p) => {
+            const on = (s.palette || 'default') === p.id;
+            return `<button class="chip" data-palette-id="${p.id}" aria-pressed="${on}"
+              style="${on ? 'border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)' : ''}">
+              <span style="width:13px;height:13px;border-radius:50%;flex:none;background:${swatchFor(p, s.theme === 'light' ? 'light' : 'dark')};
+                ${p.id === 'default' ? 'box-shadow:0 0 0 1px rgba(255,255,255,.25) inset' : ''}"></span>
+              ${esc(p.name)}
+            </button>`;
+          }).join('')}
+        </div>
+        <div style="display:flex;align-items:center;gap:11px;margin-top:12px">
+          <input type="color" data-accent-color value="${esc(s.customColor || '#22D3EE')}"
+                 aria-label="Elegir un color"
+                 style="width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:12px;background:transparent;flex:none" />
+          <div class="grow">
+            <div style="font-size:13.5px;font-weight:600">Color personalizado</div>
+            <div class="dim" style="font-size:11.5px;line-height:1.45">
+              Cualquier color. La app ajusta el fondo y el texto para que se lea bien.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
         <label class="field-label" for="s-api">Servidor de tasas (avanzado)</label>
         <input class="input" id="s-api" data-api inputmode="url" autocomplete="off" spellcheck="false"
-               placeholder="https://tu-app.pages.dev/api/rates"
+               placeholder="${R.DEFAULT_ENDPOINT}"
                value="${esc(s.apiEndpoint || '')}" />
         <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
-          Déjalo vacío en la web. En la app nativa (Cordova/Capacitor) pega aquí la URL
-          completa de tu Function en Cloudflare, porque ahí no existe <code>/api</code>.
+          Vacío usa <code>ve.dolarapi.com</code> (oficial + paralelo), que es la
+          ruta por defecto y funciona igual en la web y en el APK. Solo cambialo
+          si tenés tu propia Function.
         </p>
       </div>
 
@@ -86,7 +123,7 @@ export async function render() {
             <span class="ic">${icon('swap')}</span>
             <span class="grow">
               <span class="t">Tasa del día</span>
-              <span class="s">BCV ${R.state.bcv ? R.state.bcv.toFixed(2).replace('.', ',') : '—'} · Binance ${R.state.binance ? R.state.binance.toFixed(2).replace('.', ',') : '—'}</span>
+              <span class="s">BCV ${R.state.bcv ? R.state.bcv.toFixed(2).replace('.', ',') : '—'} · Promedio ${R.state.binance ? R.state.binance.toFixed(2).replace('.', ',') : '—'}</span>
             </span>
             <span class="v">${R.state.manual ? 'Manual' : R.state.stale ? 'Vieja' : 'Al día'}</span>
             ${icon('chevron', 'chev')}
@@ -95,6 +132,91 @@ export async function render() {
             <span class="ic">${icon('refresh')}</span>
             <span class="grow"><span class="t">Actualizar ahora</span><span class="s">${coverage.count} día(s) de tasas guardadas</span></span>
           </button>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title">Recordatorios</span></div>
+        <div class="settings-group">
+          <button class="set-row" data-act="toggle-reminder">
+            <span class="ic">${icon('clock')}</span>
+            <span class="grow">
+              <span class="t">Recordatorio diario</span>
+              <span class="s">Todos los días a las ${esc(s.reminderTime || '21:00')} · ${native ? 'avisa aunque no hayas registrado' : 'solo en la app instalada'}</span>
+            </span>
+            <span class="v" style="color:${s.reminderEnabled ? 'var(--income)' : 'var(--text-3)'}">
+              ${s.reminderEnabled ? 'Activado' : 'Apagado'}
+            </span>
+          </button>
+          ${!native ? `<div class="set-row" style="opacity:.75">
+            <span class="ic">${icon('phone')}</span>
+            <span class="grow">
+              <span class="t">En el navegador no suena</span>
+              <span class="s">Las notificaciones programadas necesitan la app instalada (APK)</span>
+            </span>
+          </div>` : ''}
+          <button class="set-row" data-act="toggle-debt-reminder">
+            <span class="ic">${icon('debt')}</span>
+            <span class="grow">
+              <span class="t">Aviso de deudas</span>
+              <span class="s">Un día antes del vencimiento, a las 9:00</span>
+            </span>
+            <span class="v" style="color:${s.debtRemindersEnabled ? 'var(--income)' : 'var(--text-3)'}">
+              ${s.debtRemindersEnabled ? 'Activado' : 'Apagado'}
+            </span>
+          </button>
+          <button class="set-row" data-act="toggle-weekly-summary">
+            <span class="ic">${icon('chart')}</span>
+            <span class="grow">
+              <span class="t">Resumen semanal</span>
+              <span class="s">Los domingos al mediodía, cómo te fue en la semana</span>
+            </span>
+            <span class="v" style="color:${s.weeklySummaryEnabled ? 'var(--income)' : 'var(--text-3)'}">
+              ${s.weeklySummaryEnabled ? 'Activado' : 'Apagado'}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-head"><span class="sec-title">Asistente (IA)</span></div>
+        <div class="field">
+          <label class="field-label" for="s-ai">API key de DeepSeek</label>
+          <input class="input" id="s-ai" data-ai-key type="password" autocomplete="off" spellcheck="false"
+                 placeholder="${aiMask ? `Guardada: ${esc(aiMask)}` : 'sk-…'}" value="" />
+          <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
+            ${aiMask
+              ? `Ya hay una clave guardada (${esc(aiMask)}). Escribí otra para reemplazarla.`
+              : 'Se guarda solo en este teléfono y no se incluye en los respaldos.'}
+            Se usa para ordenar los recibos con DeepSeek cuando hay internet.
+          </p>
+        </div>
+        <div class="settings-group">
+          <button class="set-row" data-act="test-ai">
+            <span class="ic">${icon('spark')}</span>
+            <span class="grow">
+              <span class="t">Probar conexión</span>
+              <span class="s">Consulta el catálogo de modelos · no gasta tokens</span>
+            </span>
+            <span class="v" style="color:${aiMask ? 'var(--income)' : 'var(--text-3)'}">
+              ${aiMask ? 'Configurada' : 'Falta la clave'}
+            </span>
+          </button>
+          ${aiMask ? `<button class="set-row" data-act="clear-ai-key">
+            <span class="ic">${icon('trash')}</span>
+            <span class="grow">
+              <span class="t" style="color:var(--expense)">Borrar la clave</span>
+              <span class="s">Este teléfono deja de usar la IA</span>
+            </span>
+          </button>` : ''}
+          ${aiRules.length ? `<button class="set-row" data-act="clear-rules">
+            <span class="ic">${icon('target')}</span>
+            <span class="grow">
+              <span class="t">Lo que aprendió</span>
+              <span class="s">${aiRules.length} regla${aiRules.length === 1 ? '' : 's'} de tus correcciones · se aplican sin llamar al modelo</span>
+            </span>
+            <span class="v">Borrar</span>
+          </button>` : ''}
         </div>
       </section>
 
@@ -196,6 +318,39 @@ export async function render() {
         } else {
           toast('Usando el servidor por defecto');
         }
+      });
+
+      // Clave de DeepSeek: se guarda al escribir, y se prueba en el acto.
+      const aiInput = root.querySelector('[data-ai-key]');
+      aiInput?.addEventListener('change', async () => {
+        const raw = aiInput.value.trim();
+        if (!raw) return; // vacío = no tocar la que ya está
+
+        await setKey(raw);
+        aiInput.value = '';
+        toast('Clave guardada · probando…');
+
+        const res = await testConnection(raw);
+        if (res.ok) {
+          toast(`Conectado con DeepSeek${res.models?.length ? ` · ${res.models.length} modelos` : ''}`);
+        } else {
+          toast(`No funcionó: ${res.error}`, 'warn');
+        }
+        refresh();
+      });
+
+      // Color de la app: presets y color libre.
+      root.querySelectorAll('[data-palette-id]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await saveSettings({ palette: btn.dataset.paletteId });
+          refresh();
+        });
+      });
+
+      const accentInput = root.querySelector('[data-accent-color]');
+      accentInput?.addEventListener('change', async () => {
+        await saveSettings({ palette: 'custom', customColor: accentInput.value });
+        refresh();
       });
 
       root.querySelectorAll('[data-seg]').forEach((seg) => {

@@ -1,4 +1,6 @@
-/* Núcleo de tasas: BCV + Binance P2P.
+/* Núcleo de tasas: BCV (oficial) + paralelo (promedio).
+   La fuente principal es https://ve.dolarapi.com/v1/dolares, la misma que usa
+   la app directamente. El P2P de Binance queda como respaldo del paralelo.
    Compartido por la Pages Function y el servidor local.
    Regla de oro: nunca lanzar. Siempre devolver algo usable y decir qué tan
    confiable es. */
@@ -110,7 +112,28 @@ export async function fetchBCV() {
   };
 }
 
-/* ---------------- Binance P2P ---------------- */
+/* ---------------- Paralelo (promedio) ---------------- */
+
+async function paraleloFromDolarApi() {
+  const data = await getJSON('https://ve.dolarapi.com/v1/dolares/paralelo');
+  const rate = parseRate(data?.promedio);
+  if (!rate) throw new Error('sin promedio');
+  return { rate, source: 'dolarapi' };
+}
+
+/** El paralelo manda desde dolarapi; si falla, se cae al P2P de Binance. */
+export async function fetchParalelo() {
+  try {
+    const d = await paraleloFromDolarApi();
+    const rate = Number(d.rate.toFixed(4));
+    return { rate, buy: rate, sell: rate, samples: 0, spreadPct: 0, source: 'dolarapi' };
+  } catch (err) {
+    const b = await fetchBinance();
+    return { ...b, source: 'binance_p2p', fallback: String(err?.message || err) };
+  }
+}
+
+/* ---------------- Binance P2P (respaldo) ---------------- */
 
 async function binanceSide(tradeType) {
   const res = await withTimeout(fetch('https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search', {
@@ -171,13 +194,13 @@ export async function fetchBinance() {
  * `previous` es la última respuesta buena cacheada; se usa como respaldo.
  */
 export async function collectRates({ date, previous = null, debug = false } = {}) {
-  const [bcv, binance] = await Promise.all([
+  const [bcv, paralelo] = await Promise.all([
     fetchBCV().catch((e) => ({ rate: 0, sources: [], confidence: 'none', error: String(e) })),
-    fetchBinance().catch((e) => ({ rate: 0, buy: 0, sell: 0, samples: 0, spreadPct: 0, error: String(e) }))
+    fetchParalelo().catch((e) => ({ rate: 0, buy: 0, sell: 0, samples: 0, spreadPct: 0, error: String(e) }))
   ]);
 
   const bcvRate = bcv.rate || previous?.bcv?.rate || 0;
-  const binanceRate = binance.rate || previous?.binance?.rate || 0;
+  const paraleloRate = paralelo.rate || previous?.binance?.rate || 0;
 
   const payload = {
     date,
@@ -189,18 +212,20 @@ export async function collectRates({ date, previous = null, debug = false } = {}
       confidence: bcv.confidence || 'none',
       sources: bcv.sources || []
     },
+    // Se mantiene la clave `binance` por compatibilidad con las versiones ya
+    // instaladas; el valor es el paralelo (promedio).
     binance: {
-      rate: binanceRate,
-      buy: binance.buy || binanceRate,
-      sell: binance.sell || binanceRate,
-      spread_pct: binance.spreadPct || 0,
-      samples: binance.samples || 0,
-      stale: !binance.rate
+      rate: paraleloRate,
+      buy: paralelo.buy || paraleloRate,
+      sell: paralelo.sell || paraleloRate,
+      spread_pct: paralelo.spreadPct || 0,
+      samples: paralelo.samples || 0,
+      stale: !paralelo.rate
     },
-    sources: [...(bcv.sources || []), binance.rate ? 'binance_p2p' : null].filter(Boolean),
-    degraded: !bcv.rate || !binance.rate
+    sources: [...(bcv.sources || []), paralelo.rate ? (paralelo.source || 'dolarapi') : null].filter(Boolean),
+    degraded: !bcv.rate || !paralelo.rate
   };
 
-  if (debug) payload.diagnostics = { bcv, binance };
+  if (debug) payload.diagnostics = { bcv, paralelo };
   return payload;
 }

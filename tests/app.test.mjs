@@ -199,6 +199,12 @@ test('registra un ingreso en dólares', async () => {
   assert.equal(tx.amountUsd, 5000);
   assert.equal(tx.amountVes, 5_000_000); // 50 $ × 1.000
   assert.equal(tx.kind, 'income');
+
+  // La moneda con la que registraste pasa a ser la del próximo movimiento:
+  // se elige en la hoja (Bs / $), no en Ajustes, y queda guardada.
+  assert.equal(store.state.settings.defaultCurrency, 'USD');
+  const saved = await db.getKV('settings', null);
+  assert.equal(saved.defaultCurrency, 'USD');
 });
 
 test('los agregados cuadran', async () => {
@@ -278,9 +284,29 @@ test('renderiza la pantalla Hoy sin romperse', async () => {
   assert.equal(typeof out.html, 'string');
   assert.ok(out.html.length > 500);
   assert.match(out.html, /hero-amount/);
-  assert.match(out.html, /Binance/);
+  assert.match(out.html, /Promedio/);
+  assert.match(out.html, /data-hero-kind/, 'el hero tiene el selector Gastos/Ingresos');
   assert.ok(!out.html.includes('undefined'), 'no debe filtrar undefined');
   assert.ok(!out.html.includes('NaN'), 'no debe filtrar NaN');
+});
+
+test('el hero de Hoy puede mirar solo los ingresos', async () => {
+  store.state.settings.homeKind = 'expense';
+  const gastos = await home.render();
+  assert.match(gastos.html, /Gasto de/);
+  assert.match(gastos.html, /Últimos movimientos|Todavía no registras nada hoy/);
+
+  store.state.settings.homeKind = 'income';
+  const ingresos = await home.render();
+  assert.match(ingresos.html, /Ingreso de/);
+  assert.match(ingresos.html, /Por ingreso/);
+  // Las tres estadísticas muestran Bs y su equivalente en $.
+  assert.ok((ingresos.html.match(/hero-stat/g) || []).length === 3);
+  assert.ok((ingresos.html.match(/<i class="num">/g) || []).length === 3);
+  assert.ok(!ingresos.html.includes('NaN'));
+  assert.ok(!ingresos.html.includes('undefined'));
+
+  store.state.settings.homeKind = 'expense';
 });
 
 test('renderiza Movimientos', async () => {
@@ -327,23 +353,64 @@ test('borrar es lógico: el movimiento desaparece de las listas', async () => {
   assert.ok(raw.deletedAt > 0, 'debe quedar la marca de borrado');
 });
 
-test('la URL de tasas respeta el servidor configurado (Cordova)', async () => {
+test('la URL de tasas usa dolarapi por defecto y respeta un servidor propio', async () => {
   const rates = await import('../js/lib/rates.js');
 
+  // Por defecto: dolarapi, sin fecha (esa API solo publica la tasa del día).
   store.state.settings.apiEndpoint = '';
-  assert.match(rates.ratesUrl('2026-12-03'), /\/api\/rates\?date=2026-12-03/);
+  assert.equal(rates.ratesUrl('2026-12-03'), 'https://ve.dolarapi.com/v1/dolares');
 
+  // Un endpoint propio sí lleva fecha y zona horaria.
   store.state.settings.apiEndpoint = 'https://mi-app.pages.dev/api/rates';
   assert.equal(
     rates.ratesUrl('2026-12-03'),
     'https://mi-app.pages.dev/api/rates?date=2026-12-03&tz=America/Caracas'
   );
 
-  // Basura en el campo: cae al servidor por defecto en vez de romper.
+  // Basura en el campo: cae al endpoint por defecto en vez de romper.
   store.state.settings.apiEndpoint = 'no-es-una-url';
-  assert.match(rates.ratesUrl('2026-12-03'), /^\/api\/rates\?/);
+  assert.equal(rates.ratesUrl('2026-12-03'), 'https://ve.dolarapi.com/v1/dolares');
 
   store.state.settings.apiEndpoint = '';
+});
+
+test('normaliza la respuesta de dolarapi (oficial + paralelo)', async () => {
+  const rates = await import('../js/lib/rates.js');
+
+  // Tal cual la devuelve https://ve.dolarapi.com/v1/dolares
+  const payload = [
+    { moneda: 'USD', fuente: 'oficial', nombre: 'Dólar', compra: null, venta: null, promedio: 934.2954, fechaActualizacion: '2026-12-03T00:00:00-04:00' },
+    { moneda: 'USD', fuente: 'paralelo', nombre: 'Paralelo', compra: null, venta: null, promedio: 1082.231865, fechaActualizacion: '2026-12-03T21:01:19.574Z' }
+  ];
+
+  const parsed = rates.parseRatesPayload(payload);
+  assert.equal(parsed.bcv, 934.2954);
+  assert.equal(parsed.paralelo, 1082.231865);
+  assert.equal(parsed.source, 'dolarapi');
+  assert.equal(parsed.updatedAt, '2026-12-03T21:01:19.574Z');
+  assert.equal(parsed.degraded, false);
+
+  // El formato del endpoint propio sigue funcionando.
+  const own = rates.parseRatesPayload({
+    bcv: { rate: 900, source: 'dolarapi', stale: false },
+    binance: { rate: 1000, buy: 1010, sell: 990, spread_pct: 2, samples: 30 },
+    sources: ['dolarapi', 'binance_p2p']
+  });
+  assert.equal(own.bcv, 900);
+  assert.equal(own.paralelo, 1000);
+  assert.equal(own.buy, 1010);
+  assert.equal(own.sell, 990);
+  assert.equal(own.spreadPct, 2);
+
+  // Si solo viene una de las dos, no explota.
+  const soloOficial = rates.parseRatesPayload([{ fuente: 'oficial', promedio: 934.2954 }]);
+  assert.equal(soloOficial.bcv, 934.2954);
+  assert.equal(soloOficial.paralelo, 0);
+  assert.equal(soloOficial.degraded, true);
+
+  // Cualquier cosa rara: error controlado, no undefined.
+  assert.throws(() => rates.parseRatesPayload([]), /sin tasas/);
+  assert.throws(() => rates.parseRatesPayload(null), /vacía/);
 });
 
 test('takePhoto usa la cámara nativa cuando existe (Cordova)', async () => {
@@ -396,3 +463,226 @@ test('takePhoto no rompe si el usuario cancela la cámara', async () => {
   assert.equal(clicks, 0, 'cancelar no debe abrir el selector de archivos');
   delete globalThis.Camera;
 });
+
+/* ---------------- Deudas ---------------- */
+
+const totalsNow = async () => store.sum(await db.listTx({ start: '2000-01-01', end: '2099-12-31' }));
+
+test('una deuda NO entra en los gastos hasta que se paga', async () => {
+  const before = await totalsNow();
+
+  const debt = await store.addDebt({
+    what: 'Alquiler de diciembre',
+    amountCents: 50000, // 500,00 Bs
+    currency: 'VES',
+    categoryId: 'c-services',
+    dueDate: null
+  });
+
+  const after = await totalsNow();
+  assert.equal(after.expenseVes, before.expenseVes, 'el gasto no cambia');
+  assert.equal(after.count, before.count, 'no se crea ninguna transacción');
+
+  const list = await db.listDebts();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, debt.id);
+  assert.equal(list[0].paidAt, null);
+
+  const t = store.debtTotals(list, 1600);
+  assert.equal(t.pending, 1);
+  assert.equal(t.ves, 50000);
+  assert.equal(t.paid, 0);
+});
+
+test('un abono parcial registra su gasto y deja saldo pendiente', async () => {
+  const before = await totalsNow();
+  const [debt] = await db.listDebts();
+
+  const { tx, payment, remaining } = await store.payDebt(debt.id, {
+    amountCents: 20000, // 200 de los 500
+    day: todayKey(), rate: 1600, rateSource: 'binance'
+  });
+
+  assert.equal(tx.amountVes, 20000);
+  assert.equal(tx.rateUsed, 1600);
+  assert.equal(payment.amountCents, 20000);
+  assert.equal(remaining, 30000);
+
+  const after = await totalsNow();
+  assert.equal(after.expenseVes, before.expenseVes + 20000, 'solo suma el abono');
+
+  const [d] = await db.listDebts();
+  assert.equal(d.payments.length, 1);
+  assert.equal(d.paidAt, null, 'sigue pendiente');
+
+  const t = store.debtTotals([d], 1600);
+  assert.equal(t.pending, 1);
+  assert.equal(t.partial, 1);
+  assert.equal(t.ves, 30000, 'solo cuenta el saldo, no el monto original');
+  assert.equal(store.debtRemainingCents(d), 30000);
+  assert.equal(store.debtPaidCents(d), 20000);
+});
+
+test('no se puede abonar más que el saldo', async () => {
+  const [debt] = await db.listDebts();
+
+  const { tx, remaining } = await store.payDebt(debt.id, {
+    amountCents: 999999, day: todayKey(), rate: 1600, rateSource: 'binance'
+  });
+
+  assert.equal(tx.amountVes, 30000, 'se recorta al saldo');
+  assert.equal(remaining, 0);
+});
+
+test('abonar el resto salda la deuda', async () => {
+  const after = await totalsNow();
+  const [debt] = await db.listDebts();
+
+  assert.equal(debt.payments.length, 2);
+  assert.ok(debt.paidAt > 0);
+  assert.equal(store.debtRemainingCents(debt), 0);
+  assert.equal(store.isDebtSettled(debt), true);
+
+  const t = store.debtTotals([debt], 1600);
+  assert.equal(t.pending, 0);
+  assert.equal(t.paid, 1);
+  assert.equal(t.ves, 0);
+  assert.ok(after.expenseVes > 0);
+});
+
+test('borrar un abono devuelve el saldo y borra su gasto', async () => {
+  const before = await totalsNow();
+  const [debt] = await db.listDebts();
+  const first = debt.payments[0];
+
+  const updated = await store.removeDebtPayment(debt.id, first.id);
+
+  assert.equal(updated.payments.length, 1);
+  assert.equal(store.debtRemainingCents(updated), 20000, 'vuelve a deber 200');
+
+  const after = await totalsNow();
+  assert.equal(after.count, before.count - 1, 'el gasto de ese abono se borra');
+  assert.equal(after.expenseVes, before.expenseVes - first.amountCents);
+});
+
+test('volver a pendiente deshace todos los abonos', async () => {
+  const before = await totalsNow();
+  const [debt] = await db.listDebts();
+
+  await store.unpayDebt(debt.id);
+
+  const after = await totalsNow();
+  assert.equal(after.count, before.count - 1, 'se borra el gasto del abono');
+
+  const [pending] = await db.listDebts();
+  assert.equal(pending.payments.length, 0);
+  assert.equal(pending.paidAt, null);
+  assert.equal(store.debtRemainingCents(pending), 50000, 'vuelve al monto completo');
+});
+
+test('borrar una deuda no toca los gastos', async () => {
+  const before = await totalsNow();
+  const [debt] = await db.listDebts();
+
+  await store.deleteDebt(debt.id);
+
+  assert.equal(await db.listDebts().then((l) => l.length), 0);
+  const after = await totalsNow();
+  assert.equal(after.expenseVes, before.expenseVes);
+  assert.equal(after.count, before.count);
+});
+
+test('normaliza deudas viejas que guardaban un solo pago', () => {
+  const vieja = store.normalizeDebt({
+    id: 'x', what: 'Vieja', amountCents: 40000, currency: 'VES',
+    paidAt: 1234, paidDay: '2026-12-01', paidTxId: 'tx-1', ratePaid: 900
+  });
+  assert.equal(vieja.payments.length, 1);
+  assert.equal(vieja.payments[0].amountCents, 40000);
+  assert.equal(vieja.payments[0].txId, 'tx-1');
+  assert.equal(store.debtRemainingCents(vieja), 0);
+  assert.equal(store.isDebtSettled(vieja), true);
+});
+
+test('renderiza Deudas sin romperse', async () => {
+  const debts = await import('../js/screens/debts.js');
+
+  // Vacía
+  let out = await debts.render();
+  assert.match(out.html, /Deudas/);
+  assert.match(out.html, /No tienes deudas anotadas/);
+  assert.ok(!out.html.includes('NaN'));
+  assert.ok(!out.html.includes('undefined'));
+
+  // Con una pendiente, una abonada a medias y una pagada
+  const d1 = await store.addDebt({
+    what: 'Celular', amountCents: 20000, currency: 'USD',
+    categoryId: 'c-other', dueDate: '2020-01-01'
+  });
+  const d2 = await store.addDebt({
+    what: 'Cena', amountCents: 30000, currency: 'VES', categoryId: 'c-food'
+  });
+  await store.payDebt(d2.id, { day: todayKey(), rate: 1000, rateSource: 'binance' });
+
+  const d3 = await store.addDebt({
+    what: 'Nevera', amountCents: 100000, currency: 'VES', categoryId: 'c-home'
+  });
+  await store.payDebt(d3.id, { amountCents: 40000, day: todayKey(), rate: 1000, rateSource: 'binance' });
+  await store.payDebt(d1.id, { amountCents: 5000, day: todayKey(), rate: 1000, rateSource: 'binance' });
+
+  out = await debts.render();
+  assert.match(out.html, /Celular/);
+  assert.match(out.html, /Cena/);
+  assert.match(out.html, /Nevera/);
+  assert.match(out.html, /tx-list/);
+  assert.match(out.html, /Abonado/, 'las parciales muestran lo abonado');
+  assert.ok(!out.html.includes('NaN'));
+  assert.ok(!out.html.includes('undefined'));
+
+  // Y el respaldo las incluye (las borradas quedan marcadas, como en `tx`).
+  const backup = await db.exportAll();
+  assert.equal(backup.debts.filter((d) => !d.deletedAt).length, 3);
+  assert.ok(backup.debts.some((d) => d.id === d1.id));
+});
+
+test('lo que me deben: cobrar es un ingreso, no un gasto', async () => {
+  const antes = await totalsNow();
+
+  const debe = await store.addDebt({
+    what: 'Le presté a Aurora',
+    dir: 'owed',
+    amountCents: 30000,
+    currency: 'VES',
+    categoryId: 'c-other',
+    dueDate: null
+  });
+
+  // Antes de cobrar no toca ningún total.
+  const medio = await totalsNow();
+  assert.equal(medio.incomeVes, antes.incomeVes, 'lo que me deben no es ingreso todavía');
+  assert.equal(medio.expenseVes, antes.expenseVes, 'tampoco es gasto');
+
+  const { tx, remaining } = await store.payDebt(debe.id, {
+    amountCents: 30000, day: todayKey(), rate: 1000, rateSource: 'binance', accountId: 'a-bank'
+  });
+
+  assert.equal(tx.kind, 'income', 'cobrar suma a los ingresos');
+  assert.equal(tx.accountId, 'a-bank', 'queda en la cuenta donde entró');
+  assert.equal(remaining, 0);
+
+  const despues = await totalsNow();
+  assert.equal(despues.incomeVes, antes.incomeVes + 30000);
+  assert.equal(despues.expenseVes, antes.expenseVes, 'no suma como gasto');
+
+  // El switch usa la misma lista pero separada por lado.
+  await store.saveSettings({ debtsView: 'owed' });
+  const deudas = await import('../js/screens/debts.js');
+  const out = await deudas.render();
+  assert.match(out.html, /Me deben/);
+  assert.match(out.html, /Le presté a Aurora/);
+
+  await store.saveSettings({ debtsView: 'owe' });
+  const otro = await deudas.render();
+  assert.ok(!otro.html.includes('Le presté a Aurora'), 'no se mezclan los dos lados');
+});
+

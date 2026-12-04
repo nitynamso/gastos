@@ -4,17 +4,32 @@
 import { db, onChange, uid, requestPersistence } from './lib/db.js';
 import { todayKey, monthKeyOf } from './lib/dates.js';
 import { convert, divRound } from './lib/money.js';
+import { paletteFor, PALETTE_KEYS } from './lib/palette.js';
 
 export const DEFAULT_SETTINGS = {
   name: '',
   defaultCurrency: 'VES',
-  rateSource: 'binance',   // 'binance' | 'bcv'
+  rateSource: 'binance',   // 'binance' (paralelo/promedio) | 'bcv' | 'manual'
+  /** Qué muestra el hero de la pantalla Hoy: gastos o ingresos. */
+  homeKind: 'expense',
   theme: 'dark',
+  /** Paleta de color: id de PRESETS o 'custom'. */
+  palette: 'default',
+  customColor: '#22D3EE',
   tz: 'America/Caracas',
   onboarded: false,
   lastCategoryId: 'c-food',
   lastAccountId: 'a-cash',
   weekStart: 1,
+  /** Resumen de deudas: 'owe' lo que debo, 'owed' lo que me deben. */
+  debtsView: 'owe',
+  /** Recordatorio diario para no olvidarse de registrar (solo APK). */
+  reminderEnabled: true,
+  reminderTime: '21:00',
+  /** Aviso un día antes de cada deuda con fecha (solo APK). */
+  debtRemindersEnabled: true,
+  /** Resumen de la semana el domingo al mediodía (solo APK). */
+  weeklySummaryEnabled: true,
   /** URL absoluta del endpoint de tasas. Vacío = mismo origen (/api/rates).
    *  En Cordova/Capacitor, `file://` no tiene servidor: hay que apuntar aquí
    *  a la función desplegada en Cloudflare. */
@@ -129,18 +144,33 @@ export async function init() {
 export async function saveSettings(patch) {
   state.settings = { ...state.settings, ...patch };
   await db.setKV('settings', state.settings);
-  if ('theme' in patch) applyTheme(state.settings.theme);
+  if ('theme' in patch || 'palette' in patch || 'customColor' in patch) {
+    applyTheme(state.settings.theme);
+  }
   notify('settings');
   return state.settings;
 }
 
-export function applyTheme(theme) {
+export function applyTheme(theme, settings = state.settings) {
   const resolved = theme === 'auto'
     ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
     : theme;
   document.documentElement.dataset.theme = resolved;
+
+  // Paleta de color: si el usuario eligió una, se pisan las variables.
+  const vars = paletteFor(settings, resolved);
+  const style = document.documentElement?.style;
+  if (typeof style?.setProperty === 'function' && typeof style?.removeProperty === 'function') {
+    for (const key of PALETTE_KEYS) {
+      if (vars && vars[key]) style.setProperty(key, vars[key]);
+      else style.removeProperty(key);
+    }
+  }
+
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = resolved === 'light' ? '#F4F6FA' : '#0A0C10';
+  if (meta) {
+    meta.content = vars?.['--bg'] || (resolved === 'light' ? '#F4F6FA' : '#0A0C10');
+  }
 }
 
 export function cat(id) {
@@ -202,7 +232,9 @@ export async function addTx(p) {
 
   await db.saveTx(tx);
   if (p.shot) await db.putShot(tx.id, p.shot);
-  await saveSettings({ lastCategoryId: p.categoryId, lastAccountId: p.accountId });
+  // La última moneda usada pasa a ser la del próximo registro: elegís Bs o $
+  // en la hoja y la app lo recuerda sola, sin pasar por Ajustes.
+  await saveSettings({ lastCategoryId: p.categoryId, lastAccountId: p.accountId, defaultCurrency: p.currency });
   return tx;
 }
 
@@ -250,6 +282,255 @@ export function rateForEdit(tx, { day, rateSource, touched }, resolved) {
   const sameSource = rateSource === tx.rateSource;
   const original = Number(tx.rateUsed) > 0;
   return !touched && sameDay && sameSource && original ? tx.rateUsed : resolved;
+}
+
+/* ---------- Deudas ---------- */
+
+/**
+ * Normaliza una deuda: los abonos viven en `payments`.
+ * Las deudas creadas antes de los abonos guardaban un único pago suelto
+ * (`paidTxId`); se convierten aquí sin perder nada.
+ */
+export function normalizeDebt(debt) {
+  if (!debt) return null;
+
+  // 'owe' = yo debo · 'owed' = me deben. Las deudas viejas son 'owe'.
+  const dir = debt.dir === 'owed' ? 'owed' : 'owe';
+  const base = debt.dir === dir ? debt : { ...debt, dir };
+
+  if (Array.isArray(base.payments)) return base;
+
+  const payments = (base.paidAt && base.paidTxId)
+    ? [{
+        id: `p-${base.paidTxId}`,
+        amountCents: base.amountCents,
+        day: base.paidDay || null,
+        rate: base.ratePaid || 0,
+        rateSource: null,
+        txId: base.paidTxId,
+        createdAt: base.paidAt
+      }]
+    : [];
+
+  return { ...base, payments };
+}
+
+/** Lo que ya abonaste, en la moneda de la deuda. */
+export function debtPaidCents(debt) {
+  const d = normalizeDebt(debt);
+  return (d?.payments || []).reduce((a, p) => a + (Number(p.amountCents) || 0), 0);
+}
+
+/** El saldo: lo que falta pagar. Nunca negativo. */
+export function debtRemainingCents(debt) {
+  const d = normalizeDebt(debt);
+  return Math.max(0, Math.round(d.amountCents) - debtPaidCents(d));
+}
+
+/** ¿Ya se terminó de pagar? */
+export function isDebtSettled(debt) {
+  const d = normalizeDebt(debt);
+  return debtRemainingCents(d) === 0 && debtPaidCents(d) > 0;
+}
+
+/**
+ * Una deuda NO es un gasto. Vive en su propio almacén y no entra en ningún
+ * total hasta que la pagas. Cada abono crea su propia transacción real.
+ *
+ * @param {object} p
+ * @param {string} p.what          qué es / a quién le debes
+ * @param {number} p.amountCents   monto en la moneda original
+ * @param {'VES'|'USD'} p.currency
+ * @param {string} [p.dueDate]     'YYYY-MM-DD' (opcional)
+ * @param {number} [p.rateRef]     tasa de referencia al anotarla (solo para mostrar)
+ */
+export async function addDebt(p) {
+  const amountCents = Math.round(Number(p.amountCents) || 0);
+  if (!(amountCents > 0)) throw new Error('el monto tiene que ser mayor que cero');
+
+  const debt = {
+    id: uid(),
+    what: (p.what || '').trim().slice(0, 120) || 'Deuda',
+    dir: p.dir === 'owed' ? 'owed' : 'owe',
+    amountCents,
+    currency: p.currency === 'USD' ? 'USD' : 'VES',
+    categoryId: p.categoryId || 'c-other',
+    accountId: p.accountId || state.settings.lastAccountId || 'a-cash',
+    dueDate: p.dueDate || null,
+    note: (p.note || '').slice(0, 240),
+    rateRef: Number(p.rateRef) || 0,
+    rateRefSource: p.rateRefSource || null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    payments: [],
+    paidAt: null,
+    paidDay: null,
+    deletedAt: null
+  };
+
+  await db.saveDebt(debt);
+  notify('debts');
+  return debt;
+}
+
+export async function updateDebt(id, patch) {
+  const debt = normalizeDebt(await db.get('debts', id));
+  if (!debt) return null;
+
+  const merged = { ...debt, ...patch };
+  if (patch.amountCents != null) merged.amountCents = Math.round(Number(patch.amountCents) || 0);
+  if (!(merged.amountCents > 0)) throw new Error('el monto tiene que ser mayor que cero');
+
+  // No se puede dejar el total por debajo de lo que ya abonaste.
+  const abonado = debtPaidCents(merged);
+  if (merged.amountCents < abonado) {
+    throw new Error('el monto no puede ser menor que lo ya abonado');
+  }
+
+  merged.updatedAt = Date.now();
+  await db.saveDebt(merged);
+  notify('debts');
+  return merged;
+}
+
+export async function deleteDebt(id) {
+  await db.deleteDebt(id);
+  notify('debts');
+}
+
+export async function listDebts() {
+  return (await db.listDebts()).map(normalizeDebt);
+}
+
+export async function getDebt(id) {
+  return normalizeDebt(await db.get('debts', id));
+}
+
+/**
+ * Registra un abono: crea el gasto real de esa parte, con la tasa del día del
+ * abono, y lo suma a la lista de pagos de la deuda.
+ *
+ * Sin `amountCents` abona todo el saldo (equivale a "pagar la deuda").
+ */
+export async function payDebt(id, { amountCents, day, rate, rateSource, accountId, note } = {}) {
+  const debt = normalizeDebt(await db.get('debts', id));
+  if (!debt) throw new Error('esa deuda ya no existe');
+
+  const remaining = debtRemainingCents(debt);
+  if (remaining <= 0) throw new Error('esa deuda ya está paga');
+
+  // No se puede abonar de más: se ajusta al saldo.
+  const amount = Math.min(remaining, Math.round(Number(amountCents) || remaining));
+  if (!(amount > 0)) throw new Error('el abono tiene que ser mayor que cero');
+
+  const tx = await addTx({
+    // Si me deben a mí, cobrar es plata que ENTRA; si debo, pagar es plata que sale.
+    kind: debt.dir === 'owed' ? 'income' : 'expense',
+    amountCents: amount,
+    currency: debt.currency,
+    rate,
+    rateSource,
+    categoryId: debt.categoryId,
+    accountId: accountId || debt.accountId,
+    note: note ?? debt.what,
+    day
+  });
+
+  const payment = {
+    id: uid(),
+    amountCents: amount,
+    day,
+    rate: Number(rate) || 0,
+    rateSource,
+    txId: tx.id,
+    createdAt: Date.now()
+  };
+
+  debt.payments = [...debt.payments, payment];
+  debt.updatedAt = Date.now();
+
+  const left = debtRemainingCents(debt);
+  debt.paidAt = left === 0 ? Date.now() : null;
+  debt.paidDay = left === 0 ? day : null;
+
+  await db.saveDebt(debt);
+  notify('debts');
+
+  return { debt, tx, payment, remaining: left };
+}
+
+/** Borra un abono concreto y el gasto que había generado. */
+export async function removeDebtPayment(debtId, paymentId) {
+  const debt = normalizeDebt(await db.get('debts', debtId));
+  if (!debt) throw new Error('esa deuda ya no existe');
+
+  const payment = debt.payments.find((p) => p.id === paymentId);
+  if (!payment) return debt;
+
+  if (payment.txId) await db.deleteTx(payment.txId);
+
+  debt.payments = debt.payments.filter((p) => p.id !== paymentId);
+  debt.updatedAt = Date.now();
+
+  const left = debtRemainingCents(debt);
+  debt.paidAt = left === 0 && debt.payments.length ? Date.now() : null;
+  debt.paidDay = left === 0 ? (debt.payments[debt.payments.length - 1]?.day || null) : null;
+
+  await db.saveDebt(debt);
+  notify('debts');
+  return debt;
+}
+
+/** Deshace TODOS los abonos de una deuda (vuelve a quedar como nueva). */
+export async function unpayDebt(id) {
+  const debt = normalizeDebt(await db.get('debts', id));
+  if (!debt || !debt.payments.length) return null;
+
+  for (const p of debt.payments) {
+    if (p.txId) await db.deleteTx(p.txId);
+  }
+
+  debt.payments = [];
+  debt.paidAt = null;
+  debt.paidDay = null;
+  debt.paidTxId = null;
+  debt.ratePaid = null;
+  debt.updatedAt = Date.now();
+
+  await db.saveDebt(debt);
+  notify('debts');
+  return debt;
+}
+
+/**
+ * Totales de lo que falta pagar. Se cuenta el SALDO de cada deuda, no su monto
+ * original: si ya abonaste la mitad, solo la otra mitad es deuda.
+ * Los dólares se convierten con la tasa de hoy (`rate`), no con la de cuando
+ * anotaste la deuda: lo que debes es lo que cuesta hoy.
+ */
+export function debtTotals(list, rate = 0) {
+  const today = todayKey(state.settings.tz);
+  const out = { pending: 0, partial: 0, paid: 0, ves: 0, usd: 0, overdue: 0, hasUsd: false };
+
+  for (const raw of list) {
+    const d = normalizeDebt(raw);
+    const remaining = debtRemainingCents(d);
+    const abonado = debtPaidCents(d);
+
+    if (remaining <= 0) { out.paid++; continue; }
+
+    out.pending++;
+    if (abonado > 0) out.partial++;
+    if (d.currency === 'USD') out.hasUsd = true;
+
+    const r = Number(rate) > 0 ? Number(rate) : Number(d.rateRef) || 0;
+    out.ves += describeAmount(remaining, d.currency, r).ves;
+    out.usd += describeAmount(remaining, d.currency, r).usd;
+
+    if (d.dueDate && d.dueDate < today) out.overdue++;
+  }
+
+  return out;
 }
 
 /* ---------- Agregados ---------- */

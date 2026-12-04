@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OCR propio de Cuánto, sobre Google ML Kit.
+
+  Se escribe a mano porque el plugin público (cordova-plugin-ocr) está roto:
+  su plugin.xml declara una clase que no existe en el Java y su JS llama a un
+  servicio con otro nombre. Este es mínimo y hace una sola cosa: devolver el
+  texto de la imagen.
+
+  El modelo de reconocimiento va DENTRO del APK (com.google.mlkit:text-recognition),
+  así que no necesita Google Play Services ni internet después de instalar.
+-->
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
+        id="cuanto-plugin-mlkit-ocr"
+        version="1.0.0">
+
+  <name>Cuánto OCR</name>
+  <description>Reconocimiento de texto con ML Kit, sin internet.</description>
+  <license>MIT</license>
+
+  <engines>
+    <engine name="cordova-android" version=">=10.0.0" />
+  </engines>
+
+  <js-module src="www/ocr.js" name="ocr">
+    <clobbers target="cuantoOcr" />
+  </js-module>
+
+  <platform name="android">
+    <config-file target="res/xml/config.xml" parent="/*">
+      <feature name="CuantoOcr">
+        <param name="android-package" value="app.cuanto.ocr.CuantoOcr" />
+      </feature>
+    </config-file>
+
+    <source-file src="src/android/CuantoOcr.java" target-dir="src/app/cuanto/ocr" />
+
+    <!-- Modelo incluido en el APK: funciona sin Play Services ni red. -->
+    <framework src="com.google.mlkit:text-recognition:16.0.1" />
+  </platform>
+
+</plugin>

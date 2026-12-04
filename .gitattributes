@@ -1,0 +1,8 @@
+# Normaliza los finales de línea: el repo se comparte entre Windows y Android.
+* text=auto eol=lf
+
+# Binarios
+*.png binary
+*.jpg binary
+*.webp binary
+*.jks binary

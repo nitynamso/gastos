@@ -11,7 +11,7 @@ export function refresh() {
 }
 
 export function go(tab, opts = {}) {
-  if (!['home', 'moves', 'analytics', 'settings'].includes(tab)) return;
+  if (!['home', 'moves', 'debts', 'analytics', 'settings'].includes(tab)) return;
   state.tab = tab;
   refresh();
   if (!opts.keepScroll) window.scrollTo({ top: 0, behavior: 'instant' });

@@ -131,6 +131,16 @@ export function relativeDay(key, tz = TZ) {
   return fmtDayMonth(key);
 }
 
+/** "Vence en 3 días" / "Venció hace 2 días" (para vencimientos). */
+export function dueLabel(key, tz = TZ) {
+  const n = diffDays(key, todayKey(tz));
+  if (n === 0) return 'Vence hoy';
+  if (n === 1) return 'Vence mañana';
+  if (n > 0) return `Vence en ${n} días`;
+  if (n === -1) return 'Venció ayer';
+  return `Venció hace ${Math.abs(n)} días`;
+}
+
 export function relativeDayLong(key, tz = TZ) {
   const t = todayKey(tz);
   if (key === t) return 'Hoy';

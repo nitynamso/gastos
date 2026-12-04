@@ -73,7 +73,7 @@ async function handleRates(req, res, url) {
   try {
     const payload = await collectRates({ date, previous: hit?.payload || null, debug });
     if (!payload.degraded) cache.set(date, { payload, ts: Date.now() });
-    console.log(`[rates] ${date} · BCV ${payload.bcv.rate || '—'} · Binance ${payload.binance.rate || '—'}${payload.degraded ? ' (degradado)' : ''}`);
+    console.log(`[rates] ${date} · BCV ${payload.bcv.rate || '—'} · Paralelo ${payload.binance.rate || '—'}${payload.degraded ? ' (degradado)' : ''}`);
     return sendJson(res, 200, payload);
   } catch (err) {
     if (hit) return sendJson(res, 200, { ...hit.payload, stale: true, error: String(err?.message || err) });

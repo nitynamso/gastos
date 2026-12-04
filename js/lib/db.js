@@ -2,7 +2,7 @@
    API pequeña sobre promesas + un bus de cambios para que la UI reaccione. */
 
 const DB_NAME = 'cuanto';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 let _db = null;
 let _opening = null;
@@ -75,6 +75,13 @@ export function open() {
       }
       if (!db.objectStoreNames.contains('kv')) {
         db.createObjectStore('kv', { keyPath: 'k' });
+      }
+      if (!db.objectStoreNames.contains('debts')) {
+        // Deudas: viven aparte de `tx` a propósito. Una deuda no es un gasto
+        // hasta que se paga; ese día se crea la transacción real y se enlaza.
+        const s = db.createObjectStore('debts', { keyPath: 'id' });
+        s.createIndex('by_due', 'dueDate');
+        s.createIndex('by_updated', 'updatedAt');
       }
       if (old < 4 && db.objectStoreNames.contains('tx')) {
         // índices añadidos en v4
@@ -200,6 +207,26 @@ export const db = {
     await this.del('shots', id, true);
   },
 
+  /* --- deudas --- */
+  async listDebts() {
+    const out = await this.all('debts');
+    return out.filter((d) => !d.deletedAt);
+  },
+
+  async saveDebt(debt) {
+    debt.updatedAt = Date.now();
+    await this.put('debts', debt);
+    return debt;
+  },
+
+  async deleteDebt(id) {
+    const d = await this.get('debts', id);
+    if (!d) return;
+    d.deletedAt = Date.now();
+    d.updatedAt = Date.now();
+    await this.put('debts', d);
+  },
+
   /* --- capturas --- */
   async putShot(txId, blob, meta = {}) {
     return this.put('shots', { txId, blob, ...meta }, true);
@@ -213,25 +240,29 @@ export const db = {
 
   /* --- respaldo --- */
   async exportAll() {
+    // La clave de la IA no se exporta: un respaldo puede terminar compartido.
+    const kv = (await this.all('kv')).filter((r) => r.k !== 'aiKey');
     return {
       app: 'cuanto',
       version: DB_VERSION,
       exportedAt: new Date().toISOString(),
-      settings: Object.fromEntries((await this.all('kv')).map((r) => [r.k, r.v])),
+      settings: Object.fromEntries(kv.map((r) => [r.k, r.v])),
       categories: await this.all('cats'),
       accounts: await this.all('accounts'),
       transactions: await this.all('tx'),
+      debts: await this.all('debts'),
       rates: await this.all('rates')
     };
   },
 
   async importAll(data) {
     const d = await open();
-    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv'], 'readwrite');
+    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv', 'debts'], 'readwrite');
     for (const t of data.transactions || []) tx.objectStore('tx').put(t);
     for (const c of data.categories || []) tx.objectStore('cats').put(c);
     for (const a of data.accounts || []) tx.objectStore('accounts').put(a);
     for (const r of data.rates || []) tx.objectStore('rates').put(r);
+    for (const x of data.debts || []) tx.objectStore('debts').put(x);
     for (const [k, v] of Object.entries(data.settings || {})) tx.objectStore('kv').put({ k, v });
     await new Promise((res, rej) => {
       tx.oncomplete = res;
@@ -243,7 +274,7 @@ export const db = {
 
   async wipe() {
     const d = await open();
-    const names = ['tx', 'shots', 'rates', 'cats', 'accounts', 'kv'];
+    const names = ['tx', 'shots', 'rates', 'cats', 'accounts', 'kv', 'debts'];
     const t = d.transaction(names, 'readwrite');
     for (const n of names) t.objectStore(n).clear();
     await new Promise((res, rej) => {

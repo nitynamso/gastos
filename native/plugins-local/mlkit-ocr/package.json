@@ -1,0 +1,18 @@
+{
+  "name": "cuanto-plugin-mlkit-ocr",
+  "version": "1.0.0",
+  "description": "Reconocimiento de texto con ML Kit para Cuánto. Gratis y sin internet.",
+  "cordova": {
+    "id": "cuanto-plugin-mlkit-ocr",
+    "platforms": [
+      "android"
+    ]
+  },
+  "keywords": [
+    "ecosystem:cordova",
+    "cordova-android",
+    "ocr",
+    "mlkit"
+  ],
+  "license": "MIT"
+}

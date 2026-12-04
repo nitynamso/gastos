@@ -134,7 +134,7 @@ img { display: block; max-width: 100%; }
    Es lo que hace que una web se sienta app y no página. */
 
 :is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
-    .capture-slot, .amount-cur, .rate-card, .link) {
+    .capture-slot, .rate-card, .link) {
   position: relative;
   overflow: hidden;
   -webkit-touch-callout: none;
@@ -142,7 +142,7 @@ img { display: block; max-width: 100%; }
 }
 
 :is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
-    .capture-slot, .amount-cur, .rate-card, .link)::before {
+    .capture-slot, .rate-card, .link)::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -153,10 +153,10 @@ img { display: block; max-width: 100%; }
   transition: opacity 120ms var(--ease);
 }
 :is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
-    .capture-slot, .amount-cur, .rate-card, .link):active::before { opacity: .09; }
+    .capture-slot, .rate-card, .link):active::before { opacity: .09; }
 
 :is(.btn, .chip, .key, .tx, .set-row, .tab, .fab, .icon-btn, .seg button,
-    .capture-slot, .amount-cur) {
+    .capture-slot) {
   -webkit-user-select: none;
   user-select: none;
 }
@@ -258,7 +258,7 @@ img { display: block; max-width: 100%; }
   display: grid; place-items: center;
   font-size: 30px; font-weight: 800; color: var(--accent-ink);
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
-  box-shadow: 0 12px 34px -10px rgba(34, 211, 238,.6);
+  box-shadow: 0 12px 34px -10px rgba(var(--accent-rgb), .6);
   animation: boot-pop .7s var(--ease) both;
 }
 .boot-name { font-size: 15px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
@@ -274,6 +274,9 @@ img { display: block; max-width: 100%; }
   backdrop-filter: blur(2px);
 }
 .topbar h1 { font-size: 25px; font-weight: 720; letter-spacing: -.035em; line-height: 1.1; }
+/* El bloque de título puede encogerse: el subtítulo largo se acomoda en vez
+   de meterse debajo de los botones. */
+.topbar > div:first-child { flex: 1; min-width: 0; }
 .topbar .sub { font-size: 12.5px; color: var(--text-3); margin-top: 3px; font-weight: 500; }
 .top-actions { display: flex; gap: 8px; align-items: center; }
 
@@ -290,20 +293,24 @@ img { display: block; max-width: 100%; }
 .icon-btn.ghost { background: transparent; border-color: transparent; }
 
 /* Tabbar */
+/* Barra inferior pegada al borde (no flotante): ocupa todo el ancho, esquinas
+   rectas y solo el borde de arriba. En pantallas anchas se centra a 520 px
+   para acompañar a la columna de la app. */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  padding: 0 var(--pad) calc(env(safe-area-inset-bottom) + 8px);
   pointer-events: none;
 }
 .tabbar-inner {
   pointer-events: auto;
   max-width: 520px; margin: 0 auto;
-  height: var(--tabbar-h);
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
   display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  border: 1px solid var(--line);
-  box-shadow: var(--s3);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 0;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -12px 32px -24px rgba(0, 0, 0, .95);
   backdrop-filter: blur(22px) saturate(160%);
   -webkit-backdrop-filter: blur(22px) saturate(160%);
 }
@@ -335,12 +342,12 @@ img { display: block; max-width: 100%; }
   display: grid; place-items: center;
   color: var(--accent-ink);
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
-  box-shadow: 0 10px 26px -8px rgba(34, 211, 238,.62), 0 2px 0 rgba(255,255,255,.28) inset;
+  box-shadow: 0 10px 26px -8px rgba(var(--accent-rgb), .62), 0 2px 0 rgba(255,255,255,.28) inset;
   transform: translateY(-9px);
   transition: transform var(--dur-med) var(--spring), box-shadow var(--dur-med);
 }
 .fab svg { width: 25px; height: 25px; stroke-width: 2.4; }
-.fab:active { transform: translateY(-7px) scale(.9); box-shadow: 0 6px 16px -8px rgba(34, 211, 238,.6); }
+.fab:active { transform: translateY(-7px) scale(.9); box-shadow: 0 6px 16px -8px rgba(var(--accent-rgb), .6); }
 
 /* ---------- 5. Tarjetas ---------- */
 .card {
@@ -358,18 +365,22 @@ img { display: block; max-width: 100%; }
   border-radius: var(--r-xl);
   border: 1px solid var(--line);
   background:
-    radial-gradient(130% 120% at 100% 0%, rgba(34, 211, 238,.15), transparent 58%),
+    radial-gradient(130% 120% at 100% 0%, rgba(var(--accent-rgb), .15), transparent 58%),
     linear-gradient(168deg, var(--surface-2), var(--surface) 62%);
   box-shadow: var(--s2);
 }
 .hero::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
   padding: 1px; pointer-events: none;
-  background: linear-gradient(150deg, rgba(34, 211, 238,.42), transparent 40%, rgba(124,155,255,.16));
+  background: linear-gradient(150deg, rgba(var(--accent-rgb), .42), transparent 40%, rgba(124,155,255,.16));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
 }
 .hero-label { font-size: 11.5px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+/* Cabecera del hero: etiqueta + selector Gastos/Ingresos */
+.hero-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hero-switch { flex: none; padding: 2px; border-radius: 11px; }
+.hero-switch button { height: 26px; min-width: 56px; padding: 0 8px; font-size: 11.5px; border-radius: 8px; }
 .hero-amount {
   font-size: clamp(34px, 11vw, 46px);
   font-weight: 720; line-height: 1.02; letter-spacing: -.045em;
@@ -381,6 +392,15 @@ img { display: block; max-width: 100%; }
 .hero-stat { flex: 1; min-width: 0; }
 .hero-stat b { display: block; font-size: 15px; font-weight: 680; margin-top: 2px; }
 .hero-stat span { font-size: 11px; color: var(--text-3); font-weight: 600; letter-spacing: .02em; }
+/* Equivalente en dólares de cada estadística del hero */
+.hero-stat i { display: block; font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--text-3); margin-top: 1px; }
+
+/* Resumen del mes en Movimientos: gastos e ingresos, en Bs y en $ */
+.sum-row { display: flex; gap: 10px; padding: 14px 4px 0; }
+.sum-col { flex: 1; min-width: 0; }
+.sum-col .k { font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); }
+.sum-col b { display: block; font-size: 14px; font-weight: 700; margin-top: 3px; }
+.sum-col i { display: block; font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--text-3); margin-top: 1px; }
 
 /* Tasa */
 .rate-card {
@@ -452,7 +472,7 @@ img { display: block; max-width: 100%; }
 .btn-primary {
   background: linear-gradient(150deg, var(--accent-2), var(--accent));
   color: var(--accent-ink); border-color: transparent;
-  box-shadow: 0 8px 22px -10px rgba(34, 211, 238,.7);
+  box-shadow: 0 8px 22px -10px rgba(var(--accent-rgb), .7);
 }
 .btn-block { width: 100%; }
 .btn-sm { height: 40px; padding: 0 16px; font-size: 13.5px; border-radius: 999px; }
@@ -620,18 +640,15 @@ svg.chart text { font-family: var(--font); fill: var(--text-3); font-size: 9.5px
 /* Display de monto */
 .amount-display { text-align: center; padding: 14px 0 6px; }
 .amount-line { display: flex; align-items: baseline; justify-content: center; gap: 6px; }
-.amount-cur {
-  font-size: 20px; font-weight: 650; color: var(--text-3);
-  padding: 3px 9px; border-radius: 10px; transition: background .2s, color .2s;
-  align-self: center;
-}
-.amount-cur:active { background: var(--surface-2); }
 .amount-val {
   font-size: clamp(38px, 13vw, 52px); font-weight: 720; letter-spacing: -.05em;
   line-height: 1; transition: color .2s;
 }
 .amount-val.is-zero { color: var(--text-3); }
-.amount-conv { font-size: 13px; color: var(--text-3); margin-top: 7px; font-weight: 560; }
+/* Selector de moneda del registro: Bs | $. Siempre visible, sin pasar por Ajustes. */
+.cur-switch { max-width: 172px; margin: 13px auto 0; }
+.cur-switch button { height: 32px; font-size: 13px; min-width: 62px; }
+.amount-conv { font-size: 13px; color: var(--text-3); margin-top: 8px; font-weight: 560; }
 .amount-conv b { color: var(--text-2); font-weight: 650; }
 
 /* Teclado */
@@ -696,8 +713,8 @@ textarea.input { height: auto; min-height: 74px; padding: 11px 13px; resize: non
   width: 32px; height: 32px; flex: none; border-radius: 10px; display: grid; place-items: center;
   font-size: 15px; background: var(--surface-2);
 }
-.set-row .t { font-size: 14px; font-weight: 620; }
-.set-row .s { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+.set-row .t { display: block; font-size: 14px; font-weight: 620; }
+.set-row .s { display: block; font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
 .set-row .v { font-size: 13px; font-weight: 620; color: var(--text-2); text-align: right; }
 .set-row .chev { width: 16px; height: 16px; flex: none; stroke: var(--text-3); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -734,11 +751,28 @@ textarea.input { height: auto; min-height: 74px; padding: 11px 13px; resize: non
 }
 .offline-pill svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
+/* Estado de una deuda: sin pagar / vencida / pagada */
+.pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 680; letter-spacing: .02em;
+  padding: 4px 11px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-2);
+  border: 1px solid var(--line-soft);
+}
+.pill.ok { color: var(--income); background: var(--income-soft); border-color: transparent; }
+.pill.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); border-color: transparent; }
+
+/* Una deuda ya pagada se lee en segundo plano: ya es un gasto más. */
+.tx.is-paid { opacity: .62; }
+.tx.is-paid .tx-amt .a { text-decoration: line-through; text-decoration-thickness: 1px; }
+
 .drag-handle { cursor: grab; }
 .skeleton { background: var(--surface-2); border-radius: 8px; animation: pulse 1.6s ease-in-out infinite; }
 
 @media (min-width: 640px) {
   .app { border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); }
+  /* La barra acompaña los bordes de la columna cuando hay espacio de sobra. */
+  .tabbar-inner { border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -17,8 +17,16 @@ Thumbs.db
 # APK compilado
 dist/
 
+# Firma de release: NUNCA al repo. Respaldala aparte.
+native/keystore/
+
 # Cordova: se regeneran
 native/node_modules/
 native/platforms/
 native/plugins/
 native/www/
+
+# Firma: por si alguien corre el keystore de lugar
+*.jks
+*.keystore
+signing.json

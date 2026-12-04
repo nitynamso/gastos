@@ -1,7 +1,7 @@
 {
   "name": "app.cuanto.movil",
   "displayName": "Cuánto",
-  "version": "1.0.0",
+  "version": "1.0.20",
   "private": true,
   "description": "Gastos e ingresos en bolívares y dólares, offline-first.",
   "scripts": {
@@ -15,7 +15,10 @@
     "cordova": "^13.0.0",
     "cordova-android": "^15.1.0",
     "cordova-plugin-camera": "^8.0.0",
-    "cordova-plugin-statusbar": "^4.0.0"
+    "cordova-plugin-device": "^3.0.0",
+    "cordova-plugin-local-notifications-continued": "^1.2.7",
+    "cordova-plugin-statusbar": "^4.0.0",
+    "cuanto-plugin-mlkit-ocr": "file:plugins-local/mlkit-ocr"
   },
   "cordova": {
     "platforms": [
@@ -27,7 +30,14 @@
       },
       "cordova-plugin-statusbar": {
         "ANDROIDX_CORE_VERSION": "1.6.+"
-      }
+      },
+      "cordova-plugin-local-notifications-continued": {
+        "ANDROIDX_CORE_VERSION": "1.12.0"
+      },
+      "cordova-plugin-device": {
+        "ANDROIDX_CORE_VERSION": "1.12.0"
+      },
+      "cuanto-plugin-mlkit-ocr": {}
     }
   }
 }

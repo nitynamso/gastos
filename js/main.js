@@ -1,28 +1,37 @@
 /* Arranque, shell y cableado global. */
 
-import { state, init, subscribe, notify } from './store.js';
+import { state, init, subscribe, notify, getDebt, saveSettings, listDebts } from './store.js';
 import { setMount, refresh, go } from './router.js';
 import { loadLocal, refresh as refreshRates, subscribe as subscribeRates } from './lib/rates.js';
-import { openTxSheet, openTxDetail, openRateSheet } from './sheet.js';
+import { syncAllReminders, onReminderTap, REMINDER_TIME } from './lib/reminders.js';
+import { weeklyMessage } from './lib/weekly.js';
+import { todayKey, startOfWeek } from './lib/dates.js';
+import { openTxSheet, openTxDetail, openRateSheet, openDebtSheet, openDebtDetail } from './sheet.js';
 import { db } from './lib/db.js';
-import { toast, icon, delegate, closeTopSheet, hasSheetOpen } from './ui.js';
+import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from './ui.js';
+import { getKey, testConnection, clearKey } from './lib/ai.js';
+import { clearRules } from './lib/learn.js';
 
 import * as home from './screens/home.js';
 import * as moves from './screens/moves.js';
+import * as debts from './screens/debts.js';
 import * as analytics from './screens/analytics.js';
 import * as settings from './screens/settings.js';
 
-const SCREENS = { home, moves, analytics, settings };
+const SCREENS = { home, moves, debts, analytics, settings };
 
 /** true dentro de Cordova o Capacitor: no hay servidor ni service worker. */
 const NATIVE = typeof window !== 'undefined' && !!(window.cordova || window.Capacitor);
 
+// Cuatro secciones + el botón de agregar en el centro (5 ranuras: el FAB cae
+// justo en la columna del medio). Ajustes ya no es pestaña: se entra por el
+// engranaje del encabezado de Hoy.
 const TABS = [
   { id: 'home', label: 'Hoy', icon: 'home' },
   { id: 'moves', label: 'Movs', icon: 'list' },
   { id: 'add', label: '', icon: 'plus' },
-  { id: 'analytics', label: 'Análisis', icon: 'chart' },
-  { id: 'settings', label: 'Ajustes', icon: 'gear' }
+  { id: 'debts', label: 'Deudas', icon: 'debt' },
+  { id: 'analytics', label: 'Análisis', icon: 'chart' }
 ];
 
 const app = document.getElementById('app');
@@ -94,6 +103,31 @@ async function render() {
   }
 }
 
+/* ---------- Recordatorios ---------- */
+
+let reminderTimer = null;
+
+/** Texto del resumen semanal con los números de ahora (o null si no hay nada). */
+async function buildWeekly() {
+  if (!state.settings.weeklySummaryEnabled) return null;
+  const today = todayKey(state.settings.tz);
+  const list = await db.listTx({ start: startOfWeek(today), end: today });
+  return weeklyMessage(list, { today, cats: state.cats });
+}
+
+/** Reprograma todo (diario + deudas + resumen) con un respiro, sin encadenar. */
+function syncRemindersSoon(delay = 600) {
+  clearTimeout(reminderTimer);
+  reminderTimer = setTimeout(async () => {
+    try {
+      const [debts, weekly] = await Promise.all([listDebts(), buildWeekly()]);
+      await syncAllReminders(state.settings, debts, weekly);
+    } catch (err) {
+      console.warn('[reminders]', err);
+    }
+  }, delay);
+}
+
 /* ---------- Acciones globales ---------- */
 
 const actions = {
@@ -103,7 +137,89 @@ const actions = {
     const tx = await db.get('tx', el.dataset.id);
     if (tx) openTxDetail(tx);
   },
+  'new-debt'() { openDebtSheet(); },
+
+  // El switch "Debo / Me deben" de la pantalla de Deudas.
+  'set-debts-view'(el) {
+    debts.setView(el.dataset.val).then(() => refresh());
+  },
+  async 'open-debt'(el) {
+    const debt = await getDebt(el.dataset.id);
+    if (debt) openDebtDetail(debt);
+  },
   'open-rate'() { openRateSheet(); },
+
+  async 'toggle-reminder'() {
+    const next = !state.settings.reminderEnabled;
+    await saveSettings({ reminderEnabled: next });
+
+    const res = await syncAllReminders(state.settings, await listDebts());
+    if (!next) { toast('Recordatorio apagado'); return; }
+    if (res.ok) toast(`Listo · todos los días a las ${REMINDER_TIME}`);
+    else if (res.reason === 'unsupported') toast('Las notificaciones solo funcionan en la app instalada', 'warn');
+    else toast(`No se pudo programar (${res.reason})`, 'warn');
+  },
+
+  async 'toggle-debt-reminder'() {
+    const next = !state.settings.debtRemindersEnabled;
+    await saveSettings({ debtRemindersEnabled: next });
+
+    const res = await syncAllReminders(state.settings, await listDebts());
+    if (!next) { toast('Aviso de deudas apagado'); return; }
+    if (res.ok) toast('Listo · te aviso el día antes de cada deuda');
+    else if (res.reason === 'unsupported') toast('Las notificaciones solo funcionan en la app instalada', 'warn');
+    else toast(`No se pudo programar (${res.reason})`, 'warn');
+  },
+
+  async 'test-ai'() {
+    const key = await getKey();
+    if (!key) { toast('Primero pegá tu API key', 'warn'); return; }
+
+    toast('Probando…', 'ok', 1000);
+    const res = await testConnection(key);
+    if (res.ok) toast(`Conectado con DeepSeek${res.models?.length ? ` · ${res.models.length} modelos` : ''}`);
+    else toast(`No funcionó: ${res.error}`, 'warn');
+  },
+
+  async 'clear-ai-key'() {
+    const ok = await confirmSheet({
+      title: '¿Borrar la clave?',
+      message: 'Este teléfono deja de usar la IA para ordenar recibos. Podés volver a pegarla cuando quieras.',
+      confirm: 'Borrar clave'
+    });
+    if (!ok) return;
+    await clearKey();
+    toast('Clave borrada');
+    refresh();
+  },
+
+  async 'clear-rules'() {
+    const ok = await confirmSheet({
+      title: '¿Olvidar lo aprendido?',
+      message: 'Se borran las reglas que salieron de tus correcciones. La próxima vez que escanees un recibo, el modelo va a decidir de cero.',
+      confirm: 'Borrar reglas'
+    });
+    if (!ok) return;
+    await clearRules();
+    toast('Reglas borradas');
+    refresh();
+  },
+
+  async 'toggle-weekly-summary'() {    const next = !state.settings.weeklySummaryEnabled;
+    await saveSettings({ weeklySummaryEnabled: next });
+
+    if (!next) {
+      await syncAllReminders(state.settings, await listDebts(), null);
+      toast('Resumen semanal apagado');
+      return;
+    }
+
+    const weekly = await buildWeekly();
+    const res = await syncAllReminders(state.settings, await listDebts(), weekly);
+    if (!res.ok && res.reason === 'unsupported') toast('Las notificaciones solo funcionan en la app instalada', 'warn');
+    else if (!weekly) toast('Activado · el domingo te cuento la semana');
+    else toast('Listo · el domingo al mediodía');
+  },
   async 'refresh-rates'() {
     toast('Buscando tasas…', 'ok', 1200);
     await refreshRates({ force: true });
@@ -147,7 +263,11 @@ window.addEventListener('offline', () => {
   notify('offline');
 });
 
-subscribe(() => { if (state.ready && view) render(); });
+subscribe((reason) => {
+  if (state.ready && view) render();
+  // Los ajustes y las deudas cambian lo que hay que avisar.
+  if (reason === 'debts' || reason === 'settings') syncRemindersSoon();
+});
 subscribeRates(() => { if (state.ready && view) notify('rates'); });
 
 document.addEventListener('visibilitychange', () => {
@@ -164,8 +284,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'n' || e.key === 'N' || e.key === '+') { e.preventDefault(); openTxSheet({ kind: 'expense' }); }
   if (e.key === '1') go('home');
   if (e.key === '2') go('moves');
-  if (e.key === '3') go('analytics');
-  if (e.key === '4') go('settings');
+  if (e.key === '3') go('debts');
+  if (e.key === '4') go('analytics');
+  if (e.key === 's' || e.key === 'S') go('settings');
 });
 
 /* ---------- Boot ---------- */
@@ -200,6 +321,10 @@ async function boot() {
 
   refreshRates().catch(() => {});
 
+  // Recordatorio diario: se reprograma en cada arranque porque Android borra
+  // las alarmas cuando se reinicia el teléfono.
+  syncRemindersSoon(1200);
+
   // Acciones directas desde el manifiesto (?action=).
   const params = new URLSearchParams(location.search);
   const action = params.get('action');
@@ -229,6 +354,13 @@ function registerSW() {
 function bridgeNative() {
   if (!NATIVE) return;
 
+  // Tocar el recordatorio abre el registro (o las deudas, si es su aviso).
+  onReminderTap((action) => {
+    if (action === 'add') openTxSheet({ kind: 'expense' });
+    else if (action === 'debts') go('debts');
+    else if (action === 'analytics') go('analytics');
+  });
+
   // Botón/gesto atrás de Android: cierra la hoja, vuelve a Hoy, o sale.
   document.addEventListener('backbutton', () => {
     if (hasSheetOpen()) { closeTopSheet(); return; }
@@ -236,9 +368,10 @@ function bridgeNative() {
     navigator.app?.exitApp?.();
   }, false);
 
-  // Al volver del segundo plano, refresca la tasa si toca.
+  // Al volver del segundo plano, refresca la tasa si toca y re-arma los avisos.
   document.addEventListener('resume', () => {
     refreshRates().catch(() => {});
+    syncRemindersSoon(300);
   }, false);
 }
 
