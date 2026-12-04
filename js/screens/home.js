@@ -150,11 +150,10 @@ export async function render() {
         </div>
       </div>
 
-      </div>
-
       <section class="sec">
         <div class="sec-head">
-          <span class="sec-title">Hoy</span>          ${todayTx.length ? `<span class="dim num" style="font-size:12.5px;font-weight:600">
+          <span class="sec-title">Hoy</span>
+          ${todayTx.length ? `<span class="dim num" style="font-size:12.5px;font-weight:600">
             ${income
               ? `+${fmtVes(todayTotals.incomeVes)} <span style="opacity:.75">${fmtUsd(todayTotals.incomeUsd)}</span>`
               : `−${fmtVes(todayTotals.expenseVes)} <span style="opacity:.75">${fmtUsd(todayTotals.expenseUsd)}</span>`}

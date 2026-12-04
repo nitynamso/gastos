@@ -686,8 +686,27 @@ test('lo que me deben: cobrar es un ingreso, no un gasto', async () => {
   assert.ok(!otro.html.includes('Le presté a Aurora'), 'no se mezclan los dos lados');
 });
 
-/* ---------- Servicios: pantallas que vendo ---------- */
+test('el HTML de cada pantalla tiene las etiquetas balanceadas', async () => {
+  // Un </div> de mas cierra el contenedor antes de tiempo y deja las secciones
+  // pegadas a los bordes: el bug tiene que romper una prueba, no la app.
+  const modulos = {
+    home: await import('../js/screens/home.js'),
+    moves: await import('../js/screens/moves.js'),
+    debts: await import('../js/screens/debts.js'),
+    analytics: await import('../js/screens/analytics.js'),
+    settings: await import('../js/screens/settings.js'),
+    services: await import('../js/screens/services.js')
+  };
 
+  for (const [nombre, mod] of Object.entries(modulos)) {
+    const { html } = await mod.render();
+    const abre = (html.match(/<div/g) || []).length;
+    const cierra = (html.match(/<\/div>/g) || []).length;
+    assert.equal(abre, cierra, nombre + ': ' + abre + ' <div> contra ' + cierra + ' </div>');
+  }
+});
+
+/* ---------- Servicios: pantallas que vendo ---------- */
 test('servicios: vender, renovar y suspender un puesto', async () => {
   const nets = (await store.listServices()).find((s) => s.id === 's-netflix');
   assert.ok(nets, 'los servicios base se siembran solos');
