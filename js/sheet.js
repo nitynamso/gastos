@@ -3,7 +3,7 @@
 import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt,
   listServices, addService, updateService, listSubs, addSub, listSlots, listSales, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
 import { db } from './lib/db.js';
-import { todayKey, addDays, relativeDay, fmtLong, dueLabel } from './lib/dates.js';
+import { todayKey, addDays, relativeDay, fmtLong, dueLabel, addPeriod } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
 import { appendKey, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
 import { parseQuickBatch, suggestCategories, lastWord } from './lib/quick.js';
@@ -1840,7 +1840,7 @@ export async function openPayDebtSheet(input) {
 
 /* ---------- Servicios: pantallas que vendo ---------- */
 
-/** Crear o editar un servicio del catálogo (Netflix, Disney+...). */
+/** Crear un servicio del catÃ¡logo (Netflix, Disney+...). */
 export async function openServiceSheet({ service = null } = {}) {
   const editing = !!service;
 
@@ -1866,7 +1866,7 @@ export async function openServiceSheet({ service = null } = {}) {
         <span class="dim">USD</span>
       </div>
       <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
-        Los miembros extra son los que la cuenta da aparte de los perfiles. Casi siempre se cobran más.
+        Los miembros extra son los que la cuenta da aparte de los perfiles. Casi siempre se cobran mÃ¡s.
       </p>
     </div>
   `;
@@ -1902,7 +1902,7 @@ export async function openServiceSheet({ service = null } = {}) {
 export async function openSubSheet({ serviceId, sub = null } = {}) {
   const service = (await listServices()).find((s) => s.id === serviceId)
     || (await listServices())[0];
-  if (!service) { toast('Primero creá un servicio', 'warn'); return; }
+  if (!service) { toast('Primero creÃ¡ un servicio', 'warn'); return; }
 
   const editing = !!sub;
 
@@ -1913,7 +1913,7 @@ export async function openSubSheet({ serviceId, sub = null } = {}) {
       </span>
       <div class="grow">
         <div style="font-size:14px;font-weight:620">${esc(service.name)}</div>
-        <div class="dim" style="font-size:11.5px">Perfil ${esc(fmtMoney(service.profilePrice, 'USD'))} · extra ${esc(fmtMoney(service.extraPrice, 'USD'))}</div>
+        <div class="dim" style="font-size:11.5px">Perfil ${esc(fmtMoney(service.profilePrice, 'USD'))} Â· extra ${esc(fmtMoney(service.extraPrice, 'USD'))}</div>
       </div>
     </div>
 
@@ -1953,12 +1953,12 @@ export async function openSubSheet({ serviceId, sub = null } = {}) {
         const profiles = Math.max(0, Math.min(10, Math.round(Number(root.querySelector('[data-profiles]').value) || 0)));
         const extras = Math.max(0, Math.min(10, Math.round(Number(root.querySelector('[data-extras]').value) || 0)));
 
-        if (!profiles && !extras) { toast('Poné al menos un perfil', 'warn'); return; }
+        if (!profiles && !extras) { toast('PonÃ© al menos un perfil', 'warn'); return; }
 
         try {
           await addSub({ serviceId: service.id, email, profiles, extras });
           haptic(16);
-          toast(`${service.name} · ${profiles + extras} puestos`);
+          toast(`${service.name} Â· ${profiles + extras} puestos`);
           api.close();
           refresh();
         } catch (err) {
@@ -1970,8 +1970,8 @@ export async function openSubSheet({ serviceId, sub = null } = {}) {
 }
 
 /**
- * El puesto: si está libre, se vende; si está ocupado, se cobra, renueva,
- * suspende o cambia de cliente.
+ * El puesto: si estÃ¡ libre, se vende; si estÃ¡ ocupado, se cobra, renueva o
+ * suspende (que lo deja libre para otro cliente).
  */
 export async function openSlotSheet({ slotId } = {}) {
   const slots = await listSlots();
@@ -1988,22 +1988,22 @@ export async function openSlotSheet({ slotId } = {}) {
   const nombre = `${slot.type === 'extra' ? 'Miembro extra' : 'Perfil'} ${slot.index}`;
   const precioSugerido = slot.type === 'extra' ? service?.extraPrice : service?.profilePrice;
 
-  /* ---- Vender (puesto libre) ---- */
+  /* ---- Puesto libre: vender ---- */
   if (!sale) {
     const body = `
       <div style="text-align:center;padding:2px 0 14px">
-        <div class="dim" style="font-size:12.5px">${esc(service?.name || 'Servicio')} · ${esc(sub?.email || '')}</div>
+        <div class="dim" style="font-size:12.5px">${esc(service?.name || 'Servicio')} Â· ${esc(sub?.email || '')}</div>
         <div class="num" style="font-size:24px;font-weight:720;margin-top:4px">${esc(nombre)}</div>
         <span class="pill" style="margin-top:8px">Libre</span>
       </div>
 
       <div class="field">
-        <label class="field-label" for="sl-client">¿A quién se lo vendés?</label>
+        <label class="field-label" for="sl-client">Â¿A quiÃ©n se lo vendÃ©s?</label>
         <input class="input" id="sl-client" data-client maxlength="60" placeholder="Nombre del cliente" />
       </div>
 
       <div class="field">
-        <span class="field-label">¿Cuántos meses?</span>
+        <span class="field-label">Â¿CuÃ¡ntos meses?</span>
         <div class="chips">
           <button class="chip" data-months="1" aria-pressed="true">1 mes</button>
           <button class="chip" data-months="3" aria-pressed="false">3 meses</button>
@@ -2019,12 +2019,14 @@ export async function openSlotSheet({ slotId } = {}) {
         </div>
       </div>
 
-      <div class="field" style="padding-bottom:8px">
-        <span class="field-label">Empieza</span>
-        <div class="chips">
-          <button class="chip" data-start-today aria-pressed="true">Hoy</button>
+      <div class="settings-group" style="margin-bottom:10px">
+        <div class="set-row">
+          <span class="ic">${icon('calendar')}</span>
+          <span class="grow">
+            <span class="t" data-due-line>Vence el â€¦</span>
+            <span class="s">Se calcula solo, desde hoy</span>
+          </span>
         </div>
-        <p class="dim" style="font-size:11.5px;margin-top:8px">El vencimiento se calcula solo.</p>
       </div>
     `;
 
@@ -2034,12 +2036,19 @@ export async function openSlotSheet({ slotId } = {}) {
       foot: `<button class="btn btn-primary btn-block" data-sell>Vender</button>`,
       onMount(root, api) {
         let months = 1;
+        const dueLine = root.querySelector('[data-due-line]');
+
+        const renderDue = () => {
+          const due = addPeriod(today, months);
+          dueLine.textContent = `Vence el ${fmtLong(due)}`;
+        };
 
         root.addEventListener('click', async (e) => {
           const m = e.target.closest('[data-months]');
           if (m) {
             months = Number(m.dataset.months) || 1;
             root.querySelectorAll('[data-months]').forEach((b) => b.setAttribute('aria-pressed', String(b === m)));
+            renderDue();
             return;
           }
 
@@ -2050,7 +2059,7 @@ export async function openSlotSheet({ slotId } = {}) {
             try {
               const nueva = await sellSlot({ slotId: slot.id, client, months, priceCents, startDay: today });
               haptic(18);
-              toast(`${client} · vence ${fmtLong(nueva.dueDate)}`);
+              toast(`${client} Â· vence ${fmtLong(nueva.dueDate)}`);
               api.close();
               refresh();
             } catch (err) {
@@ -2058,26 +2067,28 @@ export async function openSlotSheet({ slotId } = {}) {
             }
           }
         });
+
+        renderDue();
       }
     });
     return;
   }
 
-  /* ---- Puesto ocupado ---- */
+  /* ---- Puesto ocupado: cobrar, renovar o suspender ---- */
   const status = saleStatus(sale, today);
   const dias = daysToDue(sale, today);
   const debe = !sale.paidAt;
 
-  const pill = status === 'overdue'
+  const pill = status === 'overdue' || (dias !== null && dias < 0)
     ? '<span class="pill warn">Vencida</span>'
     : debe
       ? '<span class="pill warn">Sin pagar</span>'
       : '<span class="pill ok">Pagada</span>';
 
   const cuando = dias === 0 ? 'vence hoy'
-    : dias === 1 ? 'vence mañana'
-      : dias > 1 ? `vence en ${dias} días`
-        : `venció hace ${Math.abs(dias)} día${Math.abs(dias) === 1 ? '' : 's'}`;
+    : dias === 1 ? 'vence maÃ±ana'
+      : dias > 1 ? `vence en ${dias} dÃ­as`
+        : `venciÃ³ hace ${Math.abs(dias)} dÃ­a${Math.abs(dias) === 1 ? '' : 's'}`;
 
   const cuentas = (state.accounts || []).map((a) => `
     <button class="chip" data-acc-id="${esc(a.id)}" aria-pressed="${a.id === (state.settings.lastAccountId || 'a-cash')}">
@@ -2086,9 +2097,9 @@ export async function openSlotSheet({ slotId } = {}) {
 
   const body = `
     <div style="text-align:center;padding:2px 0 14px">
-      <div class="dim" style="font-size:12.5px">${esc(service?.name || 'Servicio')} · ${esc(nombre)}</div>
+      <div class="dim" style="font-size:12.5px">${esc(service?.name || 'Servicio')} Â· ${esc(nombre)}</div>
       <div class="num" style="font-size:26px;font-weight:720;margin-top:4px">${esc(fmtMoney(sale.priceCents, sale.currency))}</div>
-      <div class="dim" style="margin-top:3px;font-size:12px">${esc(sale.client)} · ${esc(cuando)}</div>
+      <div class="dim" style="margin-top:3px;font-size:12px">${esc(sale.client)} Â· ${esc(cuando)}</div>
       <div style="margin-top:8px">${pill}</div>
     </div>
 
@@ -2100,11 +2111,11 @@ export async function openSlotSheet({ slotId } = {}) {
 
     ${debe ? `
       <div class="field" style="margin-top:16px">
-        <span class="field-label">¿En qué cuenta te pagó?</span>
+        <span class="field-label">Â¿En quÃ© cuenta te pagÃ³?</span>
         <div class="chips" data-acc style="flex-wrap:wrap">${cuentas}</div>
       </div>` : ''}
 
-    <div class="field" style="margin-top:${debe ? '14' : '16'}px;padding-bottom:10px">
+    <div class="field" style="margin-top:${debe ? 14 : 16}px;padding-bottom:10px">
       <span class="field-label">Renovar</span>
       <div class="row" style="gap:8px">
         <button class="btn grow" data-renew="1">+ 1 mes</button>
@@ -2140,7 +2151,7 @@ export async function openSlotSheet({ slotId } = {}) {
           try {
             const next = await renewSale(sale.id, Number(ren.dataset.renew) || 1);
             haptic(16);
-            toast(`Renovado · vence ${fmtLong(next.dueDate)}`);
+            toast(`Renovado Â· vence ${fmtLong(next.dueDate)}`);
             api.close();
             refresh();
           } catch (err) {
@@ -2150,11 +2161,11 @@ export async function openSlotSheet({ slotId } = {}) {
         }
 
         if (e.target.closest('[data-pay]')) {
-          if (!(rate > 0)) { toast('Falta la tasa del día', 'warn'); return; }
+          if (!(rate > 0)) { toast('Falta la tasa del dÃ­a', 'warn'); return; }
           try {
             await paySale(sale.id, { accountId, day: today, rate, rateSource: state.settings.rateSource });
             haptic(20);
-            toast(`Cobrado · ${fmtMoney(sale.priceCents, sale.currency)}`);
+            toast(`Cobrado Â· ${fmtMoney(sale.priceCents, sale.currency)}`);
             api.close();
             refresh();
           } catch (err) {
@@ -2165,7 +2176,7 @@ export async function openSlotSheet({ slotId } = {}) {
 
         if (e.target.closest('[data-release]')) {
           const ok = await confirmSheet({
-            title: '¿Suspender este puesto?',
+            title: 'Â¿Suspender este puesto?',
             message: `${sale.client} deja el puesto y queda libre para otro cliente. La venta queda en el historial.`,
             confirm: 'Suspender'
           });

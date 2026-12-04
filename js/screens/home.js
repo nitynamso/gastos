@@ -1,6 +1,6 @@
 /* Pantalla Hoy: el pulso del mes en una sola vista. */
 
-import { state, sum, groupByDay, cat, impliedRate, saveSettings, listSales, daysToDue } from '../store.js';
+import { state, sum, groupByDay, cat, impliedRate, saveSettings } from '../store.js';
 import { db } from '../lib/db.js';
 import { todayKey, monthKeyOf, monthName, daysInMonth, dayNum, relativeDayLong } from '../lib/dates.js';
 import { centsToDisplay, fmtVes, fmtUsd, fmtRate, divRound, fmtCompact, convert } from '../lib/money.js';
@@ -36,17 +36,6 @@ export async function render() {
 
   // El hero puede mirar gastos o ingresos; el resto de la pantalla lo acompaña.
   const income = state.settings.homeKind === 'income';
-
-  // Resumen de las pantallas que vendo, para la tarjeta de Servicios.
-  const ventas = (await listSales()).filter((s) => s.status === 'active');
-  const sinCobrar = ventas.filter((s) => !s.paidAt).length;
-  const porVencer = ventas.filter((s) => {
-    const d = daysToDue(s, today);
-    return d !== null && d <= 2;
-  }).length;
-  const serviciosTexto = ventas.length
-    ? `${ventas.length} activo${ventas.length === 1 ? '' : 's'}${sinCobrar ? ` · ${sinCobrar} sin cobrar` : ''}${porVencer ? ` · ${porVencer} por vencer` : ''}`
-    : 'Anotá las pantallas que vendés y no se te pasa ninguna fecha';
 
   const monthTx = await db.listTx({ start, end: `${month}-${String(dim).padStart(2, '0')}` });
   const kindTx = monthTx.filter((t) => t.kind === (income ? 'income' : 'expense'));
@@ -107,6 +96,7 @@ export async function render() {
         </div>
         <div class="top-actions">
           ${offline ? `<span class="offline-pill">${icon('wifi-off')} Offline</span>` : ''}
+          <button class="icon-btn" data-act="go-services" aria-label="Servicios">${icon('tv')}</button>
           <button class="icon-btn" data-act="refresh-rates" aria-label="Actualizar tasa">${icon('refresh')}</button>
           <button class="icon-btn" data-act="go" data-tab="settings" aria-label="Ajustes">${icon('gear')}</button>
         </div>
@@ -161,14 +151,6 @@ export async function render() {
       </div>
 
       </div>
-
-      <button class="rate-card" style="margin-top:10px;width:100%;text-align:left" data-act="go-services" role="button">
-        <div class="rate-item" style="flex:1">
-          <div class="k">${icon('tv')} Servicios</div>
-          <div class="dim" style="font-size:11.5px;margin-top:2px">${esc(serviciosTexto)}</div>
-        </div>
-        ${icon('chevron', 'chev')}
-      </button>
 
       <section class="sec">
         <div class="sec-head">
