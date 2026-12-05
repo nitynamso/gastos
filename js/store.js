@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS = {
   palette: 'default',
   customColor: '#22D3EE',
   /** Dónde se publican version.json y el APK (vacío = sin actualizador). */
-  updateUrl: '',
+  updateUrl: 'https://cuanto.neoweb.lat',
   tz: 'America/Caracas',
   onboarded: false,
   lastCategoryId: 'c-food',

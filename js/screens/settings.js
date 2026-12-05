@@ -274,8 +274,9 @@ export async function render() {
           <input class="input" id="s-upd" data-update-url inputmode="url" autocomplete="off" spellcheck="false"
                  placeholder="https://cuanto.pages.dev" value="${esc(s.updateUrl || '')}" />
           <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
-            Donde publicás <code>version.json</code> y el APK. Vacío = la app no busca
-            actualizaciones. Se consulta una vez al día.
+            Donde se publican <code>version.json</code> y el APK. Por defecto es
+            <code>cuanto.neoweb.lat</code>. Vacío = la app no busca actualizaciones.
+            Se consulta una vez al día.
           </p>
         </div>
         <div class="settings-group">
