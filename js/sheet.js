@@ -1,7 +1,7 @@
 /* Hojas (bottom sheets) de la app: registro rápido, tasa y detalle. */
 
 import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt,
-  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, slotName, updateSlot, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
+  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, slotName, updateSlot, deleteSlot, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong, dueLabel, addPeriod } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
@@ -2384,6 +2384,10 @@ export async function openSlotEditSheet({ slotId } = {}) {
         El miembro extra es el que la cuenta da aparte y se cobra más caro.
       </p>
     </div>
+
+    <button class="link" data-del-slot style="margin:4px auto 14px;display:flex;justify-content:center;color:var(--expense)">
+      Borrar esta pantalla
+    </button>
   `;
 
   openSheet({
@@ -2398,6 +2402,25 @@ export async function openSlotEditSheet({ slotId } = {}) {
         if (t) {
           type = t.dataset.type;
           root.querySelectorAll('[data-type]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
+          return;
+        }
+
+        if (e.target.closest('[data-del-slot]')) {
+          const ok = await confirmSheet({
+            title: '¿Borrar esta pantalla?',
+            message: 'Se quita de la cuenta, que queda con un puesto menos. Si tiene un cliente, primero hay que suspenderlo.',
+            confirm: 'Borrar pantalla'
+          });
+          if (!ok) return;
+
+          try {
+            await deleteSlot(slot.id);
+            toast('Pantalla borrada');
+            api.close();
+            refresh();
+          } catch (err) {
+            toast(err.message || 'No se pudo borrar', 'warn');
+          }
           return;
         }
 

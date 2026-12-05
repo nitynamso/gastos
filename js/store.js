@@ -773,6 +773,50 @@ export async function updateSlot(id, { label, type } = {}) {
   return next;
 }
 
+/** Renumera los puestos de un tipo para que no queden huecos (1, 2, 4…). */
+async function renumberSlots(subId, type) {
+  const lista = (await listSlots(subId))
+    .filter((s) => s.type === type)
+    .sort((a, b) => a.index - b.index);
+
+  let n = 1;
+  for (const s of lista) {
+    if (s.index !== n) await db.put('slots', { ...s, index: n }, true);
+    n++;
+  }
+}
+
+/**
+ * Borra una pantalla de la cuenta.
+ * Si está ocupada no se puede: primero se suspende, así no queda un cliente
+ * colgado de un puesto que ya no existe.
+ */
+export async function deleteSlot(id) {
+  const slot = normalizeSlot(await db.get('slots', id));
+  if (!slot) return;
+
+  const sales = await listSales();
+  if (activeSaleOf(sales, id)) {
+    throw new Error('esa pantalla está ocupada: suspendela primero');
+  }
+
+  const sub = normalizeSub(await db.get('subs', slot.subId));
+
+  await db.put('slots', { ...slot, deletedAt: Date.now() }, true);
+
+  // La cuenta baja su cuenta de puestos para que no se vuelva a crear sola.
+  if (sub) {
+    const patch = slot.type === 'extra'
+      ? { extras: Math.max(0, sub.extras - 1) }
+      : { profiles: Math.max(0, sub.profiles - 1) };
+
+    await db.put('subs', { ...sub, ...patch, updatedAt: Date.now() }, true);
+  }
+
+  await renumberSlots(slot.subId, slot.type);
+  notify('subs');
+}
+
 export function normalizeSale(s) {
   if (!s) return null;
   return { ...s, status: s.status === 'released' ? 'released' : 'active', months: Number(s.months) || 1 };

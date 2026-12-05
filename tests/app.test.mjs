@@ -706,6 +706,30 @@ test('el HTML de cada pantalla tiene las etiquetas balanceadas', async () => {
   }
 });
 
+test('servicios: borrar una pantalla', async () => {
+  const nets = (await store.listServices()).find((s) => s.id === 's-netflix');
+  const { sub, slots } = await store.addSub({ serviceId: nets.id, email: 'borrar@cuanto.app', profiles: 3, extras: 1 });
+  assert.equal((await store.listSlots(sub.id)).length, 4);
+
+  // Con cliente adentro no se borra: primero se suspende.
+  await store.sellSlot({ slotId: slots[1].id, client: 'Ana', months: 1 });
+  await assert.rejects(() => store.deleteSlot(slots[1].id), /ocupada/);
+
+  // Libre sí, y la cuenta baja su cuenta de puestos.
+  await store.deleteSlot(slots[0].id);
+  const quedan = await store.listSlots(sub.id);
+  assert.equal(quedan.length, 3);
+  assert.equal(quedan.filter((s) => s.type === 'profile').length, 2, 'quedan 2 perfiles');
+
+  // Sin huecos: los perfiles se renumeran 1, 2.
+  const indices = quedan.filter((s) => s.type === 'profile').map((s) => s.index).sort((a, b) => a - b);
+  assert.deepEqual(indices, [1, 2]);
+
+  // La cuenta quedó coherente: editar a 2 no vuelve a crear el borrado.
+  await store.updateSub(sub.id, { profiles: 2 });
+  assert.equal((await store.listSlots(sub.id)).filter((s) => s.type === 'profile').length, 2);
+});
+
 test('servicios: editar y borrar una cuenta', async () => {
   const nets = (await store.listServices()).find((s) => s.id === 's-netflix');
   const { sub } = await store.addSub({ serviceId: nets.id, email: 'editar@cuanto.app', profiles: 4, extras: 2 });
