@@ -173,11 +173,12 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
       <div class="amount-conv" data-conv></div>
     </div>
 
+    ${editing ? `
     <button class="capture-slot" data-cap-toggle data-single style="margin-top:4px">
       <span class="ph">${icon('camera')}</span>
       <span class="grow" data-cap-label>${ocrAvailable() ? 'Escanear el recibo' : 'Adjuntar captura (opcional)'}</span>
       ${icon('chevron', 'chev')}
-    </button>
+    </button>` : ''}
     <input type="file" accept="image/*" capture="environment" data-file hidden />
     <div data-cap-preview style="margin-top:9px"></div>
     <div data-ocr class="dim" style="font-size:11px;line-height:1.45;margin-top:6px"></div>
@@ -189,10 +190,13 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
     <div class="field" style="margin:8px 0 6px">
       <div style="position:relative">
         <input class="input" data-quick autocomplete="off" spellcheck="false" enterkeyhint="done"
-               placeholder="O escribí: 35k mercado, 20$ cena" style="padding-right:42px" />
-        <span style="position:absolute;right:13px;top:50%;transform:translateY(-50%);color:var(--text-3);display:flex;pointer-events:none">
-          ${icon('edit')}
-        </span>
+               placeholder="${ocrAvailable() ? 'O escribí… o escaneá el recibo' : 'O escribí: 35k mercado, 20$ cena'}"
+               style="padding-right:48px" />
+        <button type="button" data-cap-toggle aria-label="${ocrAvailable() ? 'Escanear el recibo' : 'Adjuntar captura'}"
+                style="position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;
+                       border-radius:11px;display:grid;place-items:center;color:var(--accent);background:var(--accent-soft)">
+          ${icon('camera')}
+        </button>
       </div>
       <div class="chips" data-sugg style="display:none;margin-top:8px"></div>
       <div class="settings-group" data-batch style="display:none;margin-top:8px"></div>
@@ -444,7 +448,8 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
           draft.removeShot = true;
           root.querySelector('[data-cap-preview]').innerHTML = '';
           root.querySelector('[data-ocr]').textContent = '';
-          root.querySelector('[data-cap-label]').textContent = ocrAvailable() ? 'Escanear el recibo' : 'Adjuntar captura (opcional)';
+          const label = root.querySelector('[data-cap-label]');
+          if (label) label.textContent = ocrAvailable() ? 'Escanear el recibo' : 'Adjuntar captura (opcional)';
           const aiBtn = root.querySelector('[data-ai-order]');
           if (aiBtn) aiBtn.style.display = 'none';
           return;
@@ -507,7 +512,8 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
               <span class="grow">Captura lista · ${(blob.size / 1024).toFixed(0)} KB</span>
               <button class="icon-btn sm ghost" data-remove-shot aria-label="Quitar">${icon('close')}</button>
             </div>`;
-          root.querySelector('[data-cap-label]').textContent = ocrAvailable() ? 'Cambiar foto' : 'Cambiar captura';
+          const etiqueta = root.querySelector('[data-cap-label]');
+          if (etiqueta) etiqueta.textContent = ocrAvailable() ? 'Cambiar foto' : 'Cambiar captura';
 
           await readReceipt(blob);
 
