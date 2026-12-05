@@ -4,13 +4,11 @@
  * extra). El puesto se alquila por meses; acá se ve quién está en cada uno,
  * hasta cuándo, y si ya pagó. */
 
-import { state, listServices, listSubs, listSlots, listSales, activeSaleOf, saleStatus, daysToDue } from '../store.js';
+import { state, listServices, listSubs, listSlots, listSales, activeSaleOf, saleStatus, daysToDue, slotName } from '../store.js';
 import { todayKey, fmtLong } from '../lib/dates.js';
 import { fmtMoney, fmtUsd, convert, centsToDisplay } from '../lib/money.js';
 import { esc, icon } from '../ui.js';
 import * as R from '../lib/rates.js';
-
-const slotName = (slot) => `${slot.type === 'extra' ? 'Extra' : 'Perfil'} ${slot.index}`;
 
 /** Color + inicial del servicio, para no depender de íconos nuevos. */
 function serviceBadge(service, size = '') {

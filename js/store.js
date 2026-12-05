@@ -737,7 +737,40 @@ export function normalizeSub(s) {
 
 export function normalizeSlot(s) {
   if (!s) return null;
-  return { ...s, type: s.type === 'extra' ? 'extra' : 'profile', index: Number(s.index) || 1 };
+  return {
+    ...s,
+    type: s.type === 'extra' ? 'extra' : 'profile',
+    index: Number(s.index) || 1,
+    label: typeof s.label === 'string' ? s.label.slice(0, 40) : ''
+  };
+}
+
+/**
+ * Cómo se llama un puesto. En el negocio son "pantallas": se muestran así
+ * salvo que el dueño le haya puesto un nombre propio.
+ */
+export function slotName(slot) {
+  const s = normalizeSlot(slot);
+  if (!s) return 'Pantalla';
+  if (s.label) return s.label;
+  return s.type === 'extra' ? `Extra ${s.index}` : `Pantalla ${s.index}`;
+}
+
+/** Cambia el nombre y/o el tipo de un puesto. */
+export async function updateSlot(id, { label, type } = {}) {
+  const slot = normalizeSlot(await db.get('slots', id));
+  if (!slot) throw new Error('ese puesto no existe');
+
+  const next = normalizeSlot({
+    ...slot,
+    label: label !== undefined ? String(label).trim().slice(0, 40) : slot.label,
+    type: type === 'extra' || type === 'profile' ? type : slot.type,
+    updatedAt: Date.now()
+  });
+
+  await db.put('slots', next, true);
+  notify('subs');
+  return next;
 }
 
 export function normalizeSale(s) {

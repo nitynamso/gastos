@@ -1,7 +1,7 @@
 /* Hojas (bottom sheets) de la app: registro rápido, tasa y detalle. */
 
 import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt,
-  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
+  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, slotName, updateSlot, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong, dueLabel, addPeriod } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
@@ -2062,7 +2062,7 @@ export async function openSlotSheet({ slotId } = {}) {
   const today = todayKey(state.settings.tz);
   const rate = (R.effectiveRate(R.state, state.settings.rateSource) || 0);
 
-  const nombre = `${slot.type === 'extra' ? 'Miembro extra' : 'Perfil'} ${slot.index}`;
+  const nombre = slotName(slot);
   const precioSugerido = slot.type === 'extra' ? service?.extraPrice : service?.profilePrice;
 
   /* ---- Puesto libre: vender ---- */
@@ -2122,6 +2122,10 @@ export async function openSlotSheet({ slotId } = {}) {
           </span>
         </div>
       </div>
+
+      <button class="link" data-edit-slot style="margin:14px auto 0;display:flex;justify-content:center">
+        Editar esta pantalla
+      </button>
     `;
 
     openSheet({
@@ -2184,6 +2188,12 @@ export async function openSlotSheet({ slotId } = {}) {
               if (typeof startInput.showPicker === 'function') startInput.showPicker();
               else { startInput.focus(); startInput.click(); }
             } catch (_) { startInput.focus(); startInput.click(); }
+            return;
+          }
+
+          if (e.target.closest('[data-edit-slot]')) {
+            api.close();
+            setTimeout(() => openSlotEditSheet({ slotId: slot.id }), 180);
             return;
           }
 
@@ -2270,6 +2280,10 @@ export async function openSlotSheet({ slotId } = {}) {
         Renueva desde el vencimiento (${esc(fmtLong(sale.dueDate))}), no desde hoy.
       </p>
     </div>
+
+    <button class="link" data-edit-slot style="margin:0 auto 12px;display:flex;justify-content:center">
+      Editar esta pantalla
+    </button>
   `;
 
   openSheet({
@@ -2319,6 +2333,12 @@ export async function openSlotSheet({ slotId } = {}) {
           return;
         }
 
+        if (e.target.closest('[data-edit-slot]')) {
+          api.close();
+          setTimeout(() => openSlotEditSheet({ slotId: slot.id }), 180);
+          return;
+        }
+
         if (e.target.closest('[data-release]')) {
           const ok = await confirmSheet({
             title: '¿Suspender este puesto?',
@@ -2330,6 +2350,67 @@ export async function openSlotSheet({ slotId } = {}) {
           toast('Puesto liberado');
           api.close();
           refresh();
+        }
+      });
+    }
+  });
+}
+
+/** Editar una pantalla: nombre propio y si es perfil o miembro extra. */
+export async function openSlotEditSheet({ slotId } = {}) {
+  const slots = await listSlots();
+  const slot = slots.find((s) => s.id === slotId);
+  if (!slot) { toast('Ese puesto ya no existe', 'warn'); return; }
+
+  const porDefecto = slotName(slot);
+
+  const body = `
+    <div class="field">
+      <label class="field-label" for="sl-name">Nombre (opcional)</label>
+      <input class="input" id="sl-name" data-label maxlength="40"
+             placeholder="${esc(porDefecto)}" value="${esc(slot.label || '')}" />
+      <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
+        Vacío = se llama "${esc(porDefecto)}". Podés ponerle el nombre que quieras.
+      </p>
+    </div>
+
+    <div class="field" style="padding-bottom:10px">
+      <span class="field-label">¿Qué es?</span>
+      <div class="chips">
+        <button class="chip" data-type="profile" aria-pressed="${slot.type === 'profile'}">Pantalla</button>
+        <button class="chip" data-type="extra" aria-pressed="${slot.type === 'extra'}">Miembro extra</button>
+      </div>
+      <p class="dim" style="font-size:11.5px;margin-top:8px;line-height:1.45">
+        El miembro extra es el que la cuenta da aparte y se cobra más caro.
+      </p>
+    </div>
+  `;
+
+  openSheet({
+    title: 'Editar pantalla',
+    body,
+    foot: `<button class="btn btn-primary btn-block" data-save>Guardar</button>`,
+    onMount(root, api) {
+      let type = slot.type;
+
+      root.addEventListener('click', async (e) => {
+        const t = e.target.closest('[data-type]');
+        if (t) {
+          type = t.dataset.type;
+          root.querySelectorAll('[data-type]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
+          return;
+        }
+
+        if (!e.target.closest('[data-save]')) return;
+
+        try {
+          await updateSlot(slot.id, { label: root.querySelector('[data-label]').value, type });
+          haptic(12);
+          toast('Pantalla actualizada');
+          api.close();
+          refresh();
+        } catch (err) {
+          toast(err.message || 'No se pudo guardar', 'warn');
         }
       });
     }
