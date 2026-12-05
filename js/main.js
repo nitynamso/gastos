@@ -12,6 +12,7 @@ import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from
 import { getKey, testConnection, clearKey } from './lib/ai.js';
 import { clearRules } from './lib/learn.js';
 import { checkForUpdate, openDownload } from './lib/update.js';
+import { BUILD } from './lib/build.js';
 
 import * as home from './screens/home.js';
 import * as moves from './screens/moves.js';
@@ -20,7 +21,8 @@ import * as analytics from './screens/analytics.js';
 import * as services from './screens/services.js';
 import * as settings from './screens/settings.js';
 
-const SCREENS = { home, moves, debts, analytics, settings, services };
+const SCREENS = { home, moves, debts, analytics, settings };
+if (BUILD.services) SCREENS.services = services;
 
 /** true dentro de Cordova o Capacitor: no hay servidor ni service worker. */
 const NATIVE = typeof window !== 'undefined' && !!(window.cordova || window.Capacitor);
@@ -179,15 +181,15 @@ const actions = {
   },
 
   // Servicios: las pantallas que vendo.
-  'go-services'() { go('services'); },
+  'go-services'() { if (BUILD.services) go('services'); },
   'go-home'() { go('home'); },
-  'new-service'() { openServiceSheet(); },
-  'new-sub'(el) { openSubSheet({ serviceId: el.dataset.service }); },
+  'new-service'() { if (BUILD.services) openServiceSheet(); },
+  'new-sub'(el) { if (BUILD.services) openSubSheet({ serviceId: el.dataset.service }); },
   async 'open-sub'(el) {
     const sub = (await listSubs()).find((s) => s.id === el.dataset.id);
     if (sub) openSubSheet({ sub });
   },
-  'open-slot'(el) { openSlotSheet({ slotId: el.dataset.id }); },
+  'open-slot'(el) { if (BUILD.services) openSlotSheet({ slotId: el.dataset.id }); },
 
   // El switch "Debo / Me deben" de la pantalla de Deudas.
   'set-debts-view'(el) {

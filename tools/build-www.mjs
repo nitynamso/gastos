@@ -55,6 +55,22 @@ async function main() {
   versionFile = versionFile.replace(/APP_VERSION = '[^']*';/, `APP_VERSION = '${ver}';`);
   await writeFile(versionPath, versionFile, 'utf8');
 
+  // Canal: personal (con Servicios) o público (sin Servicios).
+  const buildPath = path.join(DEST, 'js', 'lib', 'build.js');
+  let buildFile = await readFile(buildPath, 'utf8');
+
+  const conServicios = process.env.CUANTO_SERVICES !== '0';
+  const canal = conServicios ? 'personal' : 'publico';
+  const updateUrl = process.env.CUANTO_UPDATE_URL
+    || (conServicios ? 'https://update.cuanto.neoweb.lat/personal' : 'https://update.cuanto.neoweb.lat');
+
+  buildFile = buildFile.replace(/services: (true|false)/, `services: ${conServicios}`);
+  buildFile = buildFile.replace(/channel: '[^']*'/, `channel: '${canal}'`);
+  buildFile = buildFile.replace(/updateUrl: '[^']*'/, `updateUrl: '${updateUrl}'`);
+
+  await writeFile(buildPath, buildFile, 'utf8');
+  console.log(`  canal: ${canal}${conServicios ? ' (con Servicios)' : ' (sin Servicios)'} · ${updateUrl}`);
+
   const bytes = await du(DEST);
   console.log(`native/www listo · ${(bytes / 1024).toFixed(0)} KB · v${ver}`);
   console.log('  (cordova.js inyectado, manifest quitado, versión inyectada)');

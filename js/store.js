@@ -5,6 +5,7 @@ import { db, onChange, uid, requestPersistence } from './lib/db.js';
 import { todayKey, monthKeyOf, addPeriod } from './lib/dates.js';
 import { convert, divRound } from './lib/money.js';
 import { paletteFor, PALETTE_KEYS } from './lib/palette.js';
+import { BUILD } from './lib/build.js';
 
 export const DEFAULT_SETTINGS = {
   name: '',
@@ -17,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   palette: 'default',
   customColor: '#22D3EE',
   /** Dónde se publican version.json y el APK (vacío = sin actualizador). */
-  updateUrl: 'https://update.cuanto.neoweb.lat',
+  updateUrl: BUILD.updateUrl,
   tz: 'America/Caracas',
   onboarded: false,
   lastCategoryId: 'c-food',
@@ -121,6 +122,12 @@ export async function init() {
   const stored = await db.getKV('settings', null);
   state.settings = { ...DEFAULT_SETTINGS, ...(stored || {}) };
 
+  // Direcciones de actualizador de antes: se pasan al canal de esta compilación.
+  const VIEJAS = ['https://cuanto.neoweb.lat', 'https://update.cuanto.neoweb.lat'];
+  if (VIEJAS.includes(state.settings.updateUrl) && state.settings.updateUrl !== BUILD.updateUrl) {
+    state.settings.updateUrl = BUILD.updateUrl;
+  }
+
   let cats = await db.all('cats');
   if (!cats.length) {
     cats = SEED_CATEGORIES.map((c) => ({ ...c, createdAt: Date.now() }));
@@ -140,8 +147,9 @@ export async function init() {
   state.accounts = accounts;
 
   // Servicios base la primera vez; después manda lo que haya el usuario.
-  let services = await db.all('services');
-  if (!services.filter((s) => !s.deletedAt).length) {
+  // En el canal público el módulo ni existe: no se siembra nada.
+  let services = BUILD.services ? await db.all('services') : [];
+  if (BUILD.services && !services.filter((s) => !s.deletedAt).length) {
     services = SEED_SERVICES.map((s) => normalizeService({ ...s, currency: 'USD', createdAt: Date.now(), deletedAt: null }));
     await db.bulkPut('services', services, true);
   }

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cuánto — gastos, deudas y pantallas que vendés</title>
-<meta name="description" content="App para llevar tus gastos en bolívares y dólares, anotar deudas y controlar las pantallas de streaming que vendés. Escaneás el recibo, la app lo ordena sola y te avisa antes de que venza.">
+<title>Cuánto — tus gastos y deudas en bolívares y dólares</title>
+<meta name="description" content="App para llevar tus gastos en bolívares y dólares y anotar lo que debés y lo que te deben. Escaneás el recibo, la app lo ordena sola y te avisa antes de cada vencimiento.">
 <meta name="theme-color" content="#0A0C10">
 <meta property="og:title" content="Cuánto">
-<meta property="og:description" content="Gastos en Bs y $, deudas en los dos sentidos y las pantallas que vendés. Escaneás el recibo y la app lo ordena.">
+<meta property="og:description" content="Gastos en Bs y $ y deudas en los dos sentidos. Escaneás el recibo y la app lo ordena.">
 <meta property="og:image" content="img/hoy.png">
 <meta property="og:type" content="website">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%2322D3EE'/><text x='50' y='72' font-size='64' font-family='sans-serif' font-weight='800' text-anchor='middle' fill='%2304212A'>∫</text></svg>">
+<link rel="icon" href="img/logo-192.png">
 <style>
   :root {
     color-scheme: dark;
@@ -54,9 +54,7 @@
     background: rgba(10,12,16,.72); border-bottom: 1px solid rgba(36,45,58,.6); }
   .topbar .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
   .brand { display: flex; align-items: center; gap: 11px; font-weight: 750; letter-spacing: -.02em; font-size: 16px; }
-  .mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
-    background: linear-gradient(150deg, var(--accent-2), var(--accent)); color: var(--ink);
-    font-size: 19px; font-weight: 800; }
+  .mark { width: 30px; height: 30px; border-radius: 9px; display: block; }
   .mini { font-size: 13.5px; font-weight: 650; text-decoration: none; color: var(--ink);
     background: linear-gradient(150deg, var(--accent-2), var(--accent));
     padding: 10px 17px; border-radius: 12px; }
@@ -141,7 +139,7 @@
 
 <header class="topbar">
   <div class="wrap">
-    <div class="brand"><span class="mark">∫</span> Cuánto</div>
+    <div class="brand"><img class="mark" src="img/logo-192.png" alt="Cuánto"> Cuánto</div>
     <a class="mini" href="https://update.cuanto.neoweb.lat/Cuanto.apk">Descargar</a>
   </div>
 </header>
@@ -152,8 +150,7 @@
       <div>
         <h1>Sabé en qué se te va la plata, <em>en bolívares y en dólares</em>.</h1>
         <p>Anotá un gasto en tres toques o escaneá el recibo y que la app lo ordene.
-           Llevá lo que debés y lo que te deben, y controlá las pantallas de streaming que vendés
-           antes de que se venza la fecha.</p>
+           Llevá lo que debés y lo que te deben, con la fecha a la vista antes de que se pase.</p>
         <a class="cta" href="https://update.cuanto.neoweb.lat/Cuanto.apk">
           <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           Descargar para Android
@@ -195,11 +192,7 @@
           <h3>Lo que debés y lo que te deben</h3>
           <p>Dos lados del mismo problema. Abonás por partes y cada pago registra su movimiento.</p>
         </div>
-        <div class="card">
-          <div class="ico"><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div>
-          <h3>Las pantallas que vendés</h3>
-          <p>Netflix, Disney+, Crunchyroll. Perfiles y miembros extra, cada uno con su fecha y su precio.</p>
-        </div>
+
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2"/><path d="M9 2h6"/></svg></div>
           <h3>Avisos a la hora</h3>
@@ -215,7 +208,7 @@
       <h2>Sin adornos: lo que necesitás, a la vista</h2>
       <div class="shots">
         <figure><img src="img/registro.png" alt="Formulario de registro"><figcaption>Anotar en tres toques</figcaption></figure>
-        <figure><img src="img/servicios.png" alt="Pantalla de servicios"><figcaption>Tus pantallas, con quién está en cada una</figcaption></figure>
+        
         <figure><img src="img/deudas.png" alt="Pantalla de deudas"><figcaption>Deudas y fechas</figcaption></figure>
         <figure><img src="img/cobrar.png" alt="Cobrar una deuda"><figcaption>Cobrar con la cuenta donde entró</figcaption></figure>
       </div>

@@ -6,6 +6,7 @@ import { todayKey, monthKeyOf, monthName, daysInMonth, dayNum, relativeDayLong }
 import { centsToDisplay, fmtVes, fmtUsd, fmtRate, divRound, fmtCompact, convert } from '../lib/money.js';
 import { esc, icon, glyph } from '../ui.js';
 import * as R from '../lib/rates.js';
+import { BUILD } from '../lib/build.js';
 
 function txRow(tx) {
   const c = cat(tx.categoryId);
@@ -96,7 +97,7 @@ export async function render() {
         </div>
         <div class="top-actions">
           ${offline ? `<span class="offline-pill">${icon('wifi-off')} Offline</span>` : ''}
-          <button class="icon-btn" data-act="go-services" aria-label="Servicios">${icon('tv')}</button>
+          ${BUILD.services ? `<button class="icon-btn" data-act="go-services" aria-label="Servicios">${icon('tv')}</button>` : ''}
           <button class="icon-btn" data-act="refresh-rates" aria-label="Actualizar tasa">${icon('refresh')}</button>
           <button class="icon-btn" data-act="go" data-tab="settings" aria-label="Ajustes">${icon('gear')}</button>
         </div>

@@ -637,7 +637,22 @@ solas a la lista de abonos al leerlas.
 | Sitio | Qué se sube | Para qué |
 |---|---|---|
 | **cuanto.neoweb.lat** | la carpeta `site/` | La web: presentación, capturas y el botón de descarga |
-| **update.cuanto.neoweb.lat** | la carpeta `dist/` | `version.json` + el APK: es lo que consulta el actualizador |
+| **update.cuanto.neoweb.lat** | la carpeta `dist/` | El canal **público**: `version.json` + APK **sin Servicios** |
+| **update.cuanto.neoweb.lat/personal** | la subcarpeta `dist/personal/` | El canal **personal**: con Servicios |
+
+### Dos canales del mismo código
+
+El módulo **Servicios** (las pantallas de streaming) es de uso personal: no va en
+la app que se reparte. `js/lib/build.js` lo prende o lo apaga, y se reescribe en
+cada compilación.
+
+```bash
+node tools/apk.mjs             # público: sin Servicios → dist/
+node tools/apk.mjs --personal  # personal: con Servicios → dist/personal/
+```
+
+Cada canal tiene su propio `version.json`, así que se actualizan por separado y
+nunca se pisan: el público no recibe la versión personal ni al revés.
 
 El botón de la web apunta a `update.cuanto.neoweb.lat/Cuanto.apk` (el alias de
 nombre fijo), así siempre descarga la última sin tocar el HTML.

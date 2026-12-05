@@ -39,6 +39,15 @@ const INSTALL = has('--install');
 const NO_BUMP = has('--no-bump');
 const BUMP = flagValue('--bump') || (NO_BUMP ? null : 'patch');
 
+/**
+ * Dos canales del mismo código:
+ *   sin flag  → público  (sin el módulo Servicios)  → dist/
+ *   --personal→ personal (con Servicios)            → dist/personal/
+ * Cada uno se actualiza desde su propia carpeta en update.cuanto.neoweb.lat.
+ */
+const PERSONAL = has('--personal');
+const OUT = PERSONAL ? path.join(DIST, 'personal') : DIST;
+
 function die (msg) {
   console.error(`\n  ✗ ${msg}\n`);
   process.exit(1);
@@ -407,6 +416,10 @@ function main () {
   }
 
   const env = buildEnv();
+  env.CUANTO_SERVICES = PERSONAL ? '1' : '0';
+  env.CUANTO_UPDATE_URL = PERSONAL
+    ? 'https://update.cuanto.neoweb.lat/personal'
+    : 'https://update.cuanto.neoweb.lat';
   const release = !DEBUG;
 
   let v = readVersion();
@@ -470,10 +483,10 @@ function main () {
 
   // 3. Copiar a dist/
   const apk = findApk(release);
-  mkdirSync(DIST, { recursive: true });
+  mkdirSync(OUT, { recursive: true });
 
   const finalName = `Cuanto-${version}.apk`;
-  const finalPath = path.join(DIST, finalName);
+  const finalPath = path.join(OUT, finalName);
   copyFileSync(apk, finalPath);
 
   // Gradle firma solo con v2. Algunos instaladores (MIUI, entre otros) rechazan
@@ -481,7 +494,7 @@ function main () {
   resignWithAllSchemes(finalPath, env);
 
   // Copia con nombre estable, cómoda para un enlace de descarga fijo.
-  copyFileSync(finalPath, path.join(DIST, 'Cuanto.apk'));
+  copyFileSync(finalPath, path.join(OUT, 'Cuanto.apk'));
 
   const size = statSync(finalPath).size;
   const hash = sha256(finalPath);
@@ -496,16 +509,16 @@ function main () {
     minSdk: Number((readFileSync(CONFIG, 'utf8').match(/android-minSdkVersion"\s+value="(\d+)"/) || [])[1]) || null,
     releasedAt: new Date().toISOString()
   };
-  writeFileSync(path.join(DIST, 'version.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  writeFileSync(path.join(OUT, 'version.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
   // Página de descarga: se sube junto con el APK y el version.json a cualquier
   // hosting estático. Es la que se comparte para instalar.
-  writeFileSync(path.join(DIST, 'index.html'), landingPage(manifest), 'utf8');
+  writeFileSync(path.join(OUT, 'index.html'), landingPage(manifest), 'utf8');
 
-  console.log('\n  ✓ APK listo');
+  console.log(`\n  ✓ APK listo · canal ${PERSONAL ? 'PERSONAL (con Servicios)' : 'PUBLICO (sin Servicios)'}`);
   console.log(`    ${finalPath}`);
   console.log(`    ${(size / 1024 / 1024).toFixed(1)} MB · sha256 ${hash.slice(0, 16)}…`);
-  console.log(`    dist/version.json actualizado (para el actualizador por internet)`);
+  console.log(`    ${path.relative(ROOT, path.join(OUT, 'version.json'))} actualizado`);
 
   if (INSTALL) install(finalPath, env);
 }
