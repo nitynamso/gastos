@@ -1,12 +1,13 @@
 /* Hojas (bottom sheets) de la app: registro rápido, tasa y detalle. */
 
 import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt,
-  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, slotName, updateSlot, deleteSlot, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
+  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, slotName, updateSlot, deleteSlot, setSalePhone, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong, dueLabel, addPeriod } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
 import { appendKey, appendOp, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
 import { evaluate, hasOperator, tokenize, formatExpr } from './lib/calc.js';
+import { waPhone, prettyPhone } from './lib/phone.js';
 import { parseQuickBatch, suggestCategories, lastWord } from './lib/quick.js';
 import { computeFrequent } from './lib/frequent.js';
 import { recognizeText, ocrAvailable } from './lib/ocr.js';
@@ -2080,6 +2081,12 @@ export async function openSlotSheet({ slotId } = {}) {
       </div>
 
       <div class="field">
+        <label class="field-label" for="sl-phone">Teléfono (opcional)</label>
+        <input class="input" id="sl-phone" data-phone inputmode="tel" autocomplete="off" maxlength="20"
+               placeholder="0414-1234567" />
+      </div>
+
+      <div class="field">
         <span class="field-label">¿Cuántos meses?</span>
         <div class="chips">
           <button class="chip" data-months="1" aria-pressed="true">1 mes</button>
@@ -2202,7 +2209,8 @@ export async function openSlotSheet({ slotId } = {}) {
             const priceCents = parseAmountToCents(root.querySelector('[data-price]').value);
 
             try {
-              const nueva = await sellSlot({ slotId: slot.id, client, months, priceCents, startDay: start });
+              const clientPhone = root.querySelector('[data-phone]').value.trim();
+              const nueva = await sellSlot({ slotId: slot.id, client, clientPhone, months, priceCents, startDay: start });
               haptic(18);
               toast(`${client} · vence ${fmtLong(nueva.dueDate)}`);
               api.close();
@@ -2261,7 +2269,14 @@ export async function openSlotSheet({ slotId } = {}) {
     <div class="settings-group">
       <div class="set-row"><span class="ic">${icon('calendar')}</span><span class="grow"><span class="t">${esc(fmtLong(sale.dueDate))}</span><span class="s">Vence</span></span></div>
       <div class="set-row"><span class="ic">${icon('tag')}</span><span class="grow"><span class="t">${esc(sale.client)}</span><span class="s">Cliente</span></span></div>
-      <div class="set-row"><span class="ic">${icon('phone')}</span><span class="grow"><span class="t" style="white-space:normal">${esc(sub?.email || 'Sin correo')}</span><span class="s">Cuenta</span></span></div>
+      <div class="set-row"><span class="ic">${icon('globe')}</span><span class="grow"><span class="t" style="white-space:normal">${esc(sub?.email || 'Sin correo')}</span><span class="s">Cuenta</span></span></div>
+      <button class="set-row" data-set-phone>
+        <span class="ic">${icon('phone')}</span>
+        <span class="grow">
+          <span class="t">${sale.clientPhone ? esc(prettyPhone(sale.clientPhone)) : 'Agregar teléfono'}</span>
+          <span class="s">Teléfono del cliente</span>
+        </span>
+      </button>
       ${sale.currency === 'USD' && rate > 0 ? `<div class="set-row">
         <span class="ic">${icon('swap')}</span>
         <span class="grow">
@@ -2335,13 +2350,20 @@ export async function openSlotSheet({ slotId } = {}) {
           return;
         }
 
+        if (e.target.closest('[data-set-phone]')) {
+          api.close();
+          setTimeout(() => openClientPhoneSheet(sale), 180);
+          return;
+        }
+
         if (e.target.closest('[data-wa]')) {
           const cuanto = sale.currency === 'USD' && rate > 0
             ? `${fmtMoney(sale.priceCents, sale.currency)} (${fmtVes(convert(sale.priceCents, 'USD', 'VES', rate))} al cambio de hoy)`
             : fmtMoney(sale.priceCents, sale.currency);
 
           const texto = `Hola ${sale.client}, tu pantalla de ${service?.name || 'streaming'} vence el ${fmtLong(sale.dueDate)}. Son ${cuanto}. ¿Renovamos?`;
-          const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+          const numero = waPhone(sale.clientPhone);
+          const url = `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
 
           if (globalThis.cordova) globalThis.open(url, '_system');
           else globalThis.open(url, '_blank', 'noopener');
@@ -2459,6 +2481,40 @@ export async function openSlotEditSheet({ slotId } = {}) {
           await updateSlot(slot.id, { label: root.querySelector('[data-label]').value, type });
           haptic(12);
           toast('Pantalla actualizada');
+          api.close();
+          refresh();
+        } catch (err) {
+          toast(err.message || 'No se pudo guardar', 'warn');
+        }
+      });
+    }
+  });
+}
+
+/** Poner o corregir el teléfono del cliente de una venta. */
+export async function openClientPhoneSheet(sale) {
+  const body = `
+    <div class="field">
+      <label class="field-label" for="cp-phone">Teléfono de ${esc(sale.client)}</label>
+      <input class="input" id="cp-phone" data-phone inputmode="tel" autocomplete="off" maxlength="20"
+             placeholder="0414-1234567" value="${esc(prettyPhone(sale.clientPhone) || '')}" />
+      <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
+        Con el número, el botón de WhatsApp abre el chat directo en vez de
+        hacerte buscar el contacto.
+      </p>
+    </div>
+  `;
+
+  openSheet({
+    title: 'Teléfono del cliente',
+    body,
+    foot: `<button class="btn btn-primary btn-block" data-save>Guardar</button>`,
+    onMount(root, api) {
+      root.querySelector('[data-save]').addEventListener('click', async () => {
+        try {
+          await setSalePhone(sale.id, root.querySelector('[data-phone]').value);
+          haptic(10);
+          toast('Teléfono guardado');
           api.close();
           refresh();
         } catch (err) {

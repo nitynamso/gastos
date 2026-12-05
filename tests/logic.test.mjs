@@ -741,6 +741,26 @@ test('no permite cuentas inválidas', async () => {
   assert.equal(r('+').cents, 0, 'un operador solo no arma cuenta');
 });
 
+/* ---------- Teléfonos para WhatsApp ---------- */
+
+test('prepara el teléfono como lo pide WhatsApp', async () => {
+  const { waPhone, prettyPhone } = await import('../js/lib/phone.js');
+
+  // Formato local venezolano -> internacional
+  assert.equal(waPhone('0414-1234567'), '584141234567');
+  assert.equal(waPhone('4141234567'), '584141234567');
+  assert.equal(waPhone('+58 414 1234567'), '584141234567');
+  assert.equal(waPhone('584141234567'), '584141234567');
+
+  // Basura: no devuelve nada
+  assert.equal(waPhone(''), '');
+  assert.equal(waPhone('123'), '');
+
+  // Para mostrar
+  assert.equal(prettyPhone('584141234567'), '0414-1234567');
+  assert.equal(prettyPhone('04141234567'), '0414-1234567');
+});
+
 /* ---------- Temas de color ---------- */
 
 test('convierte colores y mide contraste', () => {

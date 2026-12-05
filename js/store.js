@@ -821,7 +821,12 @@ export async function deleteSlot(id) {
 
 export function normalizeSale(s) {
   if (!s) return null;
-  return { ...s, status: s.status === 'released' ? 'released' : 'active', months: Number(s.months) || 1 };
+  return {
+    ...s,
+    status: s.status === 'released' ? 'released' : 'active',
+    months: Number(s.months) || 1,
+    clientPhone: typeof s.clientPhone === 'string' ? s.clientPhone.slice(0, 20) : ''
+  };
 }
 
 export async function listServices() {
@@ -1017,7 +1022,7 @@ export function daysToDue(sale, today = todayKey()) {
  * Alquila un puesto. El vencimiento se calcula solo: inicio + meses.
  * Si el puesto está ocupado, no deja.
  */
-export async function sellSlot({ slotId, client, months = 1, priceCents, currency, startDay } = {}) {
+export async function sellSlot({ slotId, client, clientPhone, months = 1, priceCents, currency, startDay } = {}) {
   const slot = normalizeSlot(await db.get('slots', slotId));
   if (!slot) throw new Error('ese puesto no existe');
 
@@ -1043,6 +1048,7 @@ export async function sellSlot({ slotId, client, months = 1, priceCents, currenc
     subId: slot.subId,
     serviceId: service.id,
     client: name,
+    clientPhone: String(clientPhone || '').trim().slice(0, 20),
     months: m,
     priceCents: price,
     currency: currency || service.currency,
@@ -1059,6 +1065,17 @@ export async function sellSlot({ slotId, client, months = 1, priceCents, currenc
   await db.put('sales', sale, true);
   notify('subs');
   return sale;
+}
+
+/** Guarda o corrige el teléfono del cliente de una venta. */
+export async function setSalePhone(id, phone) {
+  const sale = normalizeSale(await db.get('sales', id));
+  if (!sale) throw new Error('esa venta no existe');
+
+  const next = { ...sale, clientPhone: String(phone || '').trim().slice(0, 20), updatedAt: Date.now() };
+  await db.put('sales', next, true);
+  notify('subs');
+  return next;
 }
 
 /** Renueva desde el vencimiento (no desde hoy), para no regalar ni perder días. */
