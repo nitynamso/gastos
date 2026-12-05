@@ -654,12 +654,14 @@ svg.chart text { font-family: var(--font); fill: var(--text-3); font-size: 9.5px
 
 /* Display de monto */
 .amount-display { text-align: center; padding: 8px 0 4px; }
+.amount-expr { font-size: 12.5px; font-weight: 640; color: var(--accent); margin-bottom: 3px; letter-spacing: -.01em; }
 .amount-line { display: flex; align-items: baseline; justify-content: center; gap: 6px; }
 .amount-val {
   font-size: clamp(38px, 13vw, 52px); font-weight: 720; letter-spacing: -.05em;
   line-height: 1; transition: color .2s;
 }
 .amount-val.is-zero { color: var(--text-3); }
+.key.op { color: var(--accent); font-size: 19px; font-weight: 720; background: var(--accent-soft); border-color: transparent; }
 /* Selector de moneda del registro: Bs | $. Siempre visible, sin pasar por Ajustes. */
 .cur-switch { max-width: 172px; margin: 8px auto 0; }
 .cur-switch button { height: 32px; font-size: 13px; min-width: 62px; }
@@ -667,7 +669,7 @@ svg.chart text { font-family: var(--font); fill: var(--text-3); font-size: 9.5px
 .amount-conv b { color: var(--text-2); font-weight: 650; }
 
 /* Teclado */
-.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px 0 6px; }
+.keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 2px 0 6px; }
 .key {
   height: 46px; border-radius: 14px;
   font-size: 21px; font-weight: 600; color: var(--text);

@@ -54,3 +54,13 @@ export function centsToRaw(cents) {
   const dec = v % 100;
   return dec === 0 ? String(int) : `${int},${String(dec).padStart(2, '0')}`;
 }
+
+
+/** Agrega un operador (+ - * /): no puede abrir la cuenta ni repetirse. */
+export function appendOp(raw, op) {
+  const cur = raw ?? '';
+  if (!cur) return cur;
+  const last = cur.slice(-1);
+  if (last === '+' || last === '-' || last === '*' || last === '/') return cur.slice(0, -1) + op;
+  return cur + (last === ',' ? '0' : '') + op;
+}

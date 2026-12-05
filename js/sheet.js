@@ -5,7 +5,8 @@ import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong, dueLabel, addPeriod } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
-import { appendKey, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
+import { appendKey, appendOp, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
+import { evaluate, hasOperator, tokenize, formatExpr } from './lib/calc.js';
 import { parseQuickBatch, suggestCategories, lastWord } from './lib/quick.js';
 import { computeFrequent } from './lib/frequent.js';
 import { recognizeText, ocrAvailable } from './lib/ocr.js';
@@ -163,6 +164,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
     </div>
 
     <div class="amount-display">
+      <div class="amount-expr num" data-expr style="display:none"></div>
       <div class="amount-line">
         <span class="num amount-val is-zero" data-amount>0</span>
       </div>
@@ -224,11 +226,17 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
       <div class="chips" data-chips></div>
     </div>
 
-    <div class="keypad" data-single role="group" aria-label="Teclado numérico">
-      ${['1','2','3','4','5','6','7','8','9'].map((d) => `<button class="key" data-key="${d}">${d}</button>`).join('')}
+    <div class="keypad" data-single role="group" aria-label="Teclado numérico con operaciones">
+      ${['7','8','9'].map((d) => `<button class="key" data-key="${d}">${d}</button>`).join('')}
+      <button class="key op" data-key="/" aria-label="Dividir">÷</button>
+      ${['4','5','6'].map((d) => `<button class="key" data-key="${d}">${d}</button>`).join('')}
+      <button class="key op" data-key="*" aria-label="Multiplicar">×</button>
+      ${['1','2','3'].map((d) => `<button class="key" data-key="${d}">${d}</button>`).join('')}
+      <button class="key op" data-key="-" aria-label="Restar">−</button>
       <button class="key" data-key="," aria-label="Coma decimal">,</button>
       <button class="key" data-key="0">0</button>
       <button class="key aux" data-key="back" aria-label="Borrar (mantén para limpiar)">${icon('back')}</button>
+      <button class="key op" data-key="+" aria-label="Sumar">+</button>
     </div>
 
     <div class="chips" data-single style="margin-top:10px">
@@ -275,6 +283,7 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
     `,
     onMount(root, api) {
       const amtEl = root.querySelector('[data-amount]');
+      const exprEl = root.querySelector('[data-expr]');
       const convEl = root.querySelector('[data-conv]');
       const chipsEl = root.querySelector('[data-chips]');
       const curSwitch = root.querySelector('[data-cur-switch]');
@@ -295,7 +304,10 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
           </button>`).join('');
       }
 
-      function cents() { return rawToCents(draft.raw); }
+      function cents() {
+        const res = evaluate(draft.raw, { rate: rateInfo.rate, target: draft.currency, base: draft.currency });
+        return res.ok ? res.cents : 0;
+      }
 
       /** Deja visible la categoría elegida cuando la fila está scrolleada. */
       function revealCategory() {
@@ -307,9 +319,27 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
 
       function renderAmount() {
         if (isBatchMode) return; // el total del lote manda
-        const v = cents();
-        amtEl.textContent = formatRaw(draft.raw);
+
+        const res = evaluate(draft.raw, { rate: rateInfo.rate, target: draft.currency, base: draft.currency });
+        const conOperadores = hasOperator(draft.raw);
+        const v = res.ok ? res.cents : 0;
+
+        // Con operadores se muestra el resultado grande y la cuenta arriba.
+        amtEl.textContent = conOperadores
+          ? (res.ok ? fmtMoney(v, draft.currency) : '—')
+          : formatRaw(draft.raw);
         amtEl.classList.toggle('is-zero', v === 0);
+
+        if (exprEl) {
+          if (conOperadores) {
+            exprEl.style.display = '';
+            exprEl.textContent = res.ok
+              ? `${formatExpr(tokenize(draft.raw, draft.currency), draft.currency)} =`
+              : `${formatExpr(tokenize(draft.raw, draft.currency), draft.currency)} → ${res.error}`;
+          } else {
+            exprEl.style.display = 'none';
+          }
+        }
 
         curSwitch.querySelectorAll('[data-cur]').forEach((b) => {
           b.setAttribute('aria-selected', String(b.dataset.cur === draft.currency));
@@ -334,7 +364,10 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
 
       function pushKey(k) {
         haptic(6);
-        draft.raw = appendKey(draft.raw, k);
+        // Los operadores llevan cuenta propia: no se pueden repetir ni abrir.
+        draft.raw = ['+', '-', '*', '/'].includes(k)
+          ? appendOp(draft.raw, k)
+          : appendKey(draft.raw, k);
         renderAmount();
       }
 
@@ -389,6 +422,14 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         const curBtn = e.target.closest('[data-cur]');
         if (curBtn) {
           if (curBtn.dataset.cur === draft.currency) return;
+
+          // Si venía escribiendo un número en la otra moneda, se marca para poder
+          // resolver después "1000 Bs + 5 $".
+          const ultimo = draft.raw.slice(-1);
+          if (draft.raw && !['+', '-', '*', '/', 'b', 'd'].includes(ultimo)) {
+            draft.raw += draft.currency === 'VES' ? 'b' : 'd';
+          }
+
           draft.currency = curBtn.dataset.cur;
           haptic(8);
           renderAmount();
@@ -578,6 +619,11 @@ export async function openTxSheet({ tx = null, kind = 'expense' } = {}) {
         const rate = editing
           ? rateForEdit(tx, draft, rateInfo.rate)
           : rateInfo.rate;
+        // La cuenta escrita puede estar mal (negativa, dividida por cero, o
+        // mezclando monedas sin tasa): se dice qué pasa en vez de un genérico.
+        const cuenta = evaluate(draft.raw, { rate: rateInfo.rate, target: draft.currency, base: draft.currency });
+        if (!cuenta.ok) { toast(`La cuenta no cierra: ${cuenta.error}`, 'warn'); return; }
+
         if (!(v > 0)) { toast('Escribe un monto', 'warn'); return; }
         if (!(rate > 0)) { toast('Falta la tasa del día', 'warn'); return; }
 
@@ -1331,6 +1377,7 @@ export async function openDebtSheet({ debt = null, dir = null } = {}) {
     foot: `<button class="btn btn-primary btn-block" data-save>${editing ? 'Guardar cambios' : (meDeben ? 'Anotar' : 'Anotar deuda')}</button>`,
     onMount(root, api) {
       const amtEl = root.querySelector('[data-amount]');
+      const exprEl = root.querySelector('[data-expr]');
       const convEl = root.querySelector('[data-conv]');
       const chipsEl = root.querySelector('[data-chips]');
       const curSwitch = root.querySelector('[data-cur-switch]');
@@ -1705,6 +1752,7 @@ export async function openPayDebtSheet(input) {
       </div>`,
     onMount(root, api) {
       const amtEl = root.querySelector('[data-amount]');
+      const exprEl = root.querySelector('[data-expr]');
       const convEl = root.querySelector('[data-conv]');
       const rateSeg = root.querySelector('[data-rateseg]');
       const dateLabel = root.querySelector('[data-date-label]');

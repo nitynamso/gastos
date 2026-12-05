@@ -671,6 +671,56 @@ test('lo aprendido manda sobre lo que diga el modelo', () => {
   assert.equal(out.items[0].learned, true);
 });
 
+/* ---------- Cuentas del teclado ---------- */
+
+test('resuelve sumas, restas, multiplicaciones y divisiones', async () => {
+  const { evaluate } = await import('../js/lib/calc.js');
+  const r = (raw, opts) => evaluate(raw, { rate: 1000, target: 'USD', base: 'USD', ...opts });
+
+  assert.equal(r('5+3').cents, 800);       // 8,00
+  assert.equal(r('10-4').cents, 600);
+  assert.equal(r('5*3').cents, 1500);
+  assert.equal(r('10/4').cents, 250);
+  assert.equal(r('1,5+2,25').cents, 375);  // 3,75
+});
+
+test('respeta la precedencia de × y ÷', async () => {
+  const { evaluate } = await import('../js/lib/calc.js');
+  const r = (raw) => evaluate(raw, { rate: 1000, target: 'USD', base: 'USD' }).cents;
+
+  assert.equal(r('2+3*4'), 1400);   // 14, no 20
+  assert.equal(r('2*3+4'), 1000);   // 10
+  assert.equal(r('10-4/2'), 800);   // 8
+});
+
+test('mezcla bolívares y dólares con la tasa del día', async () => {
+  const { evaluate } = await import('../js/lib/calc.js');
+
+  // 1.000 Bs son 1 $ con tasa 1000; más 5 $ = 6 $
+  const r = evaluate('1000b+5d', { rate: 1000, target: 'USD', base: 'USD' });
+  assert.equal(r.ok, true);
+  assert.equal(r.cents, 600);
+
+  // Al revés: 5 $ + 1.000 Bs, en bolívares = 6.000 Bs
+  const enBs = evaluate('5d+1000b', { rate: 1000, target: 'VES', base: 'VES' });
+  assert.equal(enBs.cents, 600000);
+
+  // Sin tasa no se inventa nada.
+  const sinTasa = evaluate('1000b+5d', { rate: 0, target: 'USD', base: 'USD' });
+  assert.equal(sinTasa.ok, false);
+  assert.equal(sinTasa.error, 'sin tasa');
+});
+
+test('no permite cuentas inválidas', async () => {
+  const { evaluate } = await import('../js/lib/calc.js');
+  const r = (raw) => evaluate(raw, { rate: 1000, target: 'USD', base: 'USD' });
+
+  assert.equal(r('5/0').ok, false);
+  assert.equal(r('3-8').ok, false, 'un gasto no puede quedar negativo');
+  assert.equal(r('').cents, 0);
+  assert.equal(r('+').cents, 0, 'un operador solo no arma cuenta');
+});
+
 /* ---------- Temas de color ---------- */
 
 test('convierte colores y mide contraste', () => {
