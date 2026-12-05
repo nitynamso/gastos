@@ -275,7 +275,7 @@ export async function render() {
                  placeholder="https://cuanto.pages.dev" value="${esc(s.updateUrl || '')}" />
           <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
             Donde se publican <code>version.json</code> y el APK. Por defecto es
-            <code>cuanto.neoweb.lat</code>. Vacío = la app no busca actualizaciones.
+            <code>update.cuanto.neoweb.lat</code>. Vacío = la app no busca actualizaciones.
             Se consulta una vez al día.
           </p>
         </div>

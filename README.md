@@ -632,10 +632,36 @@ solas a la lista de abonos al leerlas.
 
 ---
 
+## Publicación: dos sitios
+
+| Sitio | Qué se sube | Para qué |
+|---|---|---|
+| **cuanto.neoweb.lat** | la carpeta `site/` | La web: presentación, capturas y el botón de descarga |
+| **update.cuanto.neoweb.lat** | la carpeta `dist/` | `version.json` + el APK: es lo que consulta el actualizador |
+
+El botón de la web apunta a `update.cuanto.neoweb.lat/Cuanto.apk` (el alias de
+nombre fijo), así siempre descarga la última sin tocar el HTML.
+
+La app consulta `update.cuanto.neoweb.lat/version.json` **una vez al día**, al
+arrancar. Si hay una versión más nueva, aparece una tarjeta en Hoy; al tocarla se
+abre el navegador y se instala encima. Android **siempre** pide confirmar: no
+existe instalación silenciosa.
+
+El APK se firma con **v2 + v3**, porque algunos instaladores (MIUI) rechazan un
+APK firmado solo con v2 y muestran "problema al analizar el paquete".
+
+### Publicar una versión nueva
+
+1. `node tools/apk.mjs` → sale el APK nuevo y `dist/version.json` actualizado.
+2. Subir `dist/` completa a `update.cuanto.neoweb.lat`.
+3. Listo: quien tenga la app ve el aviso.
+
+Las capturas de la web (`site/img/`) se generan con `tools/shot.mjs` sobre
+`_site.html`, que siembra datos de ejemplo para que las pantallas no salgan vacías.
+
 ## El APK y el actualizador
 
 Dos lanzadores en la raíz, sin comandos que recordar:
-
 | Archivo | Qué hace |
 |---|---|
 | `Iniciar Cuanto.cmd` | Levanta la app web en http://localhost:5173 y abre el navegador |

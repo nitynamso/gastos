@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cuánto — gastos, deudas y pantallas que vendés</title>
+<meta name="description" content="App para llevar tus gastos en bolívares y dólares, anotar deudas y controlar las pantallas de streaming que vendés. Escaneás el recibo, la app lo ordena sola y te avisa antes de que venza.">
+<meta name="theme-color" content="#0A0C10">
+<meta property="og:title" content="Cuánto">
+<meta property="og:description" content="Gastos en Bs y $, deudas en los dos sentidos y las pantallas que vendés. Escaneás el recibo y la app lo ordena.">
+<meta property="og:image" content="img/hoy.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%2322D3EE'/><text x='50' y='72' font-size='64' font-family='sans-serif' font-weight='800' text-anchor='middle' fill='%2304212A'>∫</text></svg>">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0A0C10;
+    --surface: #131821;
+    --surface-2: #1A212C;
+    --line: #242D3A;
+    --text: #F3F6FB;
+    --text-2: #A4B1C3;
+    --text-3: #6C7A8E;
+    --accent: #22D3EE;
+    --accent-2: #7DEBFA;
+    --ink: #04212A;
+    --pad: 22px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.5;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: 620px;
+    background:
+      radial-gradient(90% 100% at 70% -10%, rgba(34,211,238,.16), transparent 70%),
+      radial-gradient(70% 80% at 10% 0%, rgba(124,155,255,.10), transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .wrap { width: 100%; max-width: 1060px; margin: 0 auto; padding: 0 var(--pad); position: relative; z-index: 1; }
+
+  /* barra */
+  .topbar { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px);
+    background: rgba(10,12,16,.72); border-bottom: 1px solid rgba(36,45,58,.6); }
+  .topbar .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 11px; font-weight: 750; letter-spacing: -.02em; font-size: 16px; }
+  .mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: linear-gradient(150deg, var(--accent-2), var(--accent)); color: var(--ink);
+    font-size: 19px; font-weight: 800; }
+  .mini { font-size: 13.5px; font-weight: 650; text-decoration: none; color: var(--ink);
+    background: linear-gradient(150deg, var(--accent-2), var(--accent));
+    padding: 10px 17px; border-radius: 12px; }
+
+  /* hero */
+  .hero { padding: 60px 0 40px; }
+  .hero .wrap { display: grid; grid-template-columns: 1.05fr .95fr; gap: 46px; align-items: center; }
+  .hero h1 { font-size: clamp(30px, 4.6vw, 47px); line-height: 1.06; letter-spacing: -.035em; font-weight: 780; }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero p { color: var(--text-2); font-size: 16.5px; margin-top: 18px; max-width: 46ch; }
+  .cta { display: inline-flex; align-items: center; gap: 10px; margin-top: 28px;
+    background: linear-gradient(150deg, var(--accent-2), var(--accent)); color: var(--ink);
+    text-decoration: none; font-weight: 730; font-size: 16px; padding: 15px 26px; border-radius: 15px;
+    box-shadow: 0 16px 44px -18px rgba(34,211,238,.8); transition: transform .15s; }
+  .cta:hover { transform: translateY(-1px); }
+  .cta svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .fine { color: var(--text-3); font-size: 12.5px; margin-top: 13px; }
+
+  /* teléfono */
+  .phone { position: relative; justify-self: center; }
+  .phone img { display: block; width: 100%; max-width: 300px; border-radius: 30px;
+    border: 1px solid var(--line); box-shadow: 0 40px 80px -30px rgba(0,0,0,.9); }
+  .glow { position: absolute; inset: auto 0 -30px; height: 120px; filter: blur(48px);
+    background: rgba(34,211,238,.28); z-index: -1; }
+
+  /* secciones */
+  section { padding: 54px 0; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); font-weight: 650; }
+  h2 { font-size: clamp(23px, 3.4vw, 33px); letter-spacing: -.03em; line-height: 1.14; margin-top: 10px; font-weight: 750; }
+  .lead { color: var(--text-2); margin-top: 12px; max-width: 58ch; font-size: 15.5px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 30px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 19px; padding: 20px 19px; }
+  .card .ico { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+    background: rgba(34,211,238,.12); color: var(--accent); margin-bottom: 13px; }
+  .card .ico svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .card h3 { font-size: 15px; font-weight: 680; letter-spacing: -.01em; }
+  .card p { color: var(--text-3); font-size: 13.5px; margin-top: 5px; }
+
+  /* capturas */
+  .shots { display: flex; gap: 18px; overflow-x: auto; padding: 30px 0 6px; scrollbar-width: none; }
+  .shots::-webkit-scrollbar { display: none; }
+  .shots figure { flex: none; width: 220px; }
+  .shots img { width: 100%; border-radius: 24px; border: 1px solid var(--line); display: block; }
+  .shots figcaption { font-size: 12.5px; color: var(--text-3); margin-top: 11px; text-align: center; }
+
+  /* pasos */
+  .pasos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 28px; counter-reset: p; }
+  .paso { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+  .paso::before { counter-increment: p; content: counter(p); display: grid; place-items: center;
+    width: 28px; height: 28px; border-radius: 9px; background: rgba(34,211,238,.14); color: var(--accent);
+    font-size: 13px; font-weight: 750; margin-bottom: 12px; }
+  .paso b { display: block; font-size: 14.5px; }
+  .paso span { color: var(--text-3); font-size: 13px; }
+
+  /* nota final */
+  .nota { background: linear-gradient(160deg, rgba(34,211,238,.09), rgba(19,24,33,.4));
+    border: 1px solid rgba(34,211,238,.22); border-radius: 22px; padding: 26px; text-align: center; }
+  .nota h2 { margin-top: 0; }
+  .nota p { color: var(--text-2); margin: 10px auto 0; max-width: 52ch; }
+
+  footer { border-top: 1px solid var(--line); padding: 26px 0 34px; margin-top: 40px;
+    color: var(--text-3); font-size: 12.5px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  footer a { color: var(--text-3); text-decoration: none; }
+  footer a:hover { color: var(--accent); }
+
+  @media (max-width: 860px) {
+    .hero { padding: 40px 0 26px; }
+    .hero .wrap { grid-template-columns: 1fr; gap: 34px; }
+    .phone { order: -1; }
+    .phone img { max-width: 250px; }
+    .grid, .pasos { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 600px) {
+    .grid, .pasos { grid-template-columns: 1fr; }
+    .topbar .mini { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand"><span class="mark">∫</span> Cuánto</div>
+    <a class="mini" href="https://update.cuanto.neoweb.lat/Cuanto.apk">Descargar</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Sabé en qué se te va la plata, <em>en bolívares y en dólares</em>.</h1>
+        <p>Anotá un gasto en tres toques o escaneá el recibo y que la app lo ordene.
+           Llevá lo que debés y lo que te deben, y controlá las pantallas de streaming que vendés
+           antes de que se venza la fecha.</p>
+        <a class="cta" href="https://update.cuanto.neoweb.lat/Cuanto.apk">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          Descargar para Android
+        </a>
+        <div class="fine">Gratis · 23 MB · Android 7.0 o más · sin cuenta y sin registro</div>
+      </div>
+      <div class="phone">
+        <img src="img/hoy.png" alt="Pantalla de inicio de Cuánto">
+        <div class="glow"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="eyebrow">Lo que hace</div>
+      <h2>Pensada para la vida real en Venezuela</h2>
+      <p class="lead">Tasa BCV y paralelo conviviendo, recibos que se leen solos y las cuentas claras
+         de lo que te deben.</p>
+
+      <div class="grid">
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+          <h3>Registro en tres toques</h3>
+          <p>Teclado grande, categorías por la primera letra y lo que comprás siempre a un toque.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M3 9V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3"/><path d="M6 9v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9"/><circle cx="12" cy="14" r="2.6"/></svg></div>
+          <h3>Escaneás el recibo</h3>
+          <p>La app lee la foto, encuentra el total y lo escribe. Funciona sin internet.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3 3 8v5c0 5 4 8 9 8s9-3 9-8V8z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <h3>La IA que aprende</h3>
+          <p>Si te ordena mal una compra, se lo corregís hablando y no vuelve a equivocarse.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M17 8a5 5 0 0 0-10 0"/><path d="M4 9h16"/><path d="m6 9 1 10a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-10"/></svg></div>
+          <h3>Lo que debés y lo que te deben</h3>
+          <p>Dos lados del mismo problema. Abonás por partes y cada pago registra su movimiento.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div>
+          <h3>Las pantallas que vendés</h3>
+          <p>Netflix, Disney+, Crunchyroll. Perfiles y miembros extra, cada uno con su fecha y su precio.</p>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2"/><path d="M9 2h6"/></svg></div>
+          <h3>Avisos a la hora</h3>
+          <p>Recordatorio diario para no olvidarte de anotar y aviso antes de cada vencimiento.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="eyebrow">Así se ve</div>
+      <h2>Sin adornos: lo que necesitás, a la vista</h2>
+      <div class="shots">
+        <figure><img src="img/registro.png" alt="Formulario de registro"><figcaption>Anotar en tres toques</figcaption></figure>
+        <figure><img src="img/servicios.png" alt="Pantalla de servicios"><figcaption>Tus pantallas, con quién está en cada una</figcaption></figure>
+        <figure><img src="img/deudas.png" alt="Pantalla de deudas"><figcaption>Deudas y fechas</figcaption></figure>
+        <figure><img src="img/cobrar.png" alt="Cobrar una deuda"><figcaption>Cobrar con la cuenta donde entró</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="eyebrow">Instalación</div>
+      <h2>Tres pasos y listo</h2>
+      <div class="pasos">
+        <div class="paso"><b>Descargá el APK</b><span>Tocá el botón de arriba. Son 23 MB.</span></div>
+        <div class="paso"><b>Permití la instalación</b><span>Android te va a pedir habilitar «instalar apps desconocidas» para el navegador.</span></div>
+        <div class="paso"><b>Abrí y usá</b><span>No hay que crear cuenta. Todo queda en tu teléfono.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="nota">
+        <h2>Después se actualiza sola</h2>
+        <p>Cuando haya una versión nueva, la app te avisa y la instalás desde ahí mismo.
+           No tenés que volver a esta página.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Cuánto · hecho para llevar las cuentas claras</span>
+    <span><a href="https://update.cuanto.neoweb.lat/Cuanto.apk">Descargar</a></span>
+  </div>
+</footer>
+
+</body>
+</html>
