@@ -274,6 +274,12 @@ function landingPage (m) {
   const mb = (m.size / 1024 / 1024).toFixed(1);
   const fecha = String(m.releasedAt || '').slice(0, 10);
   const esPersonal = m.channel === 'personal';
+
+  // El icono real de la app, embebido: la pagina no depende de otros archivos.
+  const iconPath = path.join(ROOT, 'icons', 'icon-192.png');
+  const icono = existsSync(iconPath)
+    ? 'data:image/png;base64,' + readFileSync(iconPath).toString('base64')
+    : '';
   const lead = esPersonal
     ? 'Tus gastos, tus deudas y las pantallas que vendés.<br>Funciona sin internet.'
     : 'Tus gastos y tus deudas, en bolívares y dólares.<br>Funciona sin internet.';
@@ -297,9 +303,8 @@ function landingPage (m) {
   }
   main { width: 100%; max-width: 380px; text-align: center }
   .logo {
-    width: 74px; height: 74px; margin: 0 auto 18px; border-radius: 22px;
-    display: grid; place-items: center; font-size: 38px; font-weight: 800;
-    background: linear-gradient(150deg, #7DEBFA, #22D3EE); color: #04212A;
+    width: 78px; height: 78px; margin: 0 auto 18px; border-radius: 22px;
+    display: block;
     box-shadow: 0 14px 40px -14px rgba(34,211,238,.7);
   }
   h1 { font-size: 27px; margin: 0 0 6px; letter-spacing: -.03em }
@@ -333,7 +338,7 @@ function landingPage (m) {
 </head>
 <body>
 <main>
-  <div class="logo">∫</div>
+  ${icono ? `<img class="logo" src="${icono}" alt="Cuánto">` : '<div class="logo"></div>'}
   <h1>Cuánto</h1>
   <p>${lead}</p>
 
