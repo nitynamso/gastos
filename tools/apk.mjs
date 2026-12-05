@@ -250,6 +250,7 @@ function resignWithAllSchemes (apk, env) {
     '--v1-signing-enabled', 'true',
     '--v2-signing-enabled', 'true',
     '--v3-signing-enabled', 'true',
+    '--v4-signing-enabled', 'false',
     apk
   ], env);
 }
