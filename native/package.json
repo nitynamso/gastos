@@ -1,7 +1,7 @@
 {
   "name": "app.cuanto.movil",
   "displayName": "Cuánto",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "private": true,
   "description": "Gastos e ingresos en bolívares y dólares, offline-first.",
   "scripts": {

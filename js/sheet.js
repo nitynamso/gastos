@@ -2084,7 +2084,24 @@ export async function openSlotSheet({ slotId } = {}) {
         <div class="chips">
           <button class="chip" data-months="1" aria-pressed="true">1 mes</button>
           <button class="chip" data-months="3" aria-pressed="false">3 meses</button>
+          <button class="chip" data-months="6" aria-pressed="false">6 meses</button>
+          <button class="chip" data-months="12" aria-pressed="false">12 meses</button>
         </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">¿Desde cuándo la tiene?</span>
+        <div class="chips">
+          <button class="chip" data-start="today" aria-pressed="true">Hoy</button>
+          <button class="chip" data-start="pick" aria-pressed="false">
+            ${icon('calendar')} <span data-start-label>Otra fecha</span>
+          </button>
+        </div>
+        <input type="date" data-start-date value="${today}" tabindex="-1" aria-hidden="true"
+               style="position:absolute;width:1px;height:1px;opacity:0;border:0;padding:0" />
+        <p class="dim" style="font-size:11.5px;margin-top:8px;line-height:1.45">
+          Si ya la venía usando, poné la fecha en que empezó y el vencimiento se acomoda solo.
+        </p>
       </div>
 
       <div class="field">
@@ -2101,7 +2118,7 @@ export async function openSlotSheet({ slotId } = {}) {
           <span class="ic">${icon('calendar')}</span>
           <span class="grow">
             <span class="t" data-due-line>Vence el …</span>
-            <span class="s">Se calcula solo, desde hoy</span>
+            <span class="s" data-due-note>Se calcula solo</span>
           </span>
         </div>
       </div>
@@ -2113,11 +2130,33 @@ export async function openSlotSheet({ slotId } = {}) {
       foot: `<button class="btn btn-primary btn-block" data-sell>Vender</button>`,
       onMount(root, api) {
         let months = 1;
+        let start = today;
+
         const dueLine = root.querySelector('[data-due-line]');
+        const dueNote = root.querySelector('[data-due-note]');
+        const startLabel = root.querySelector('[data-start-label]');
+        const startInput = root.querySelector('[data-start-date]');
 
         const renderDue = () => {
-          const due = addPeriod(today, months);
+          const due = addPeriod(start, months);
           dueLine.textContent = `Vence el ${fmtLong(due)}`;
+
+          // Si arrancó antes de hoy, se avisa: puede quedar vencida de entrada.
+          const atraso = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000);
+          if (atraso > 0) {
+            const vencida = due < today;
+            dueNote.textContent = vencida
+              ? `Empezó hace ${atraso} día${atraso === 1 ? '' : 's'} · ya está vencida`
+              : `Empezó hace ${atraso} día${atraso === 1 ? '' : 's'}`;
+            dueNote.style.color = vencida ? 'var(--warn)' : '';
+          } else if (atraso < 0) {
+            const dias = Math.abs(atraso);
+            dueNote.textContent = 'Empieza en ' + dias + ' día' + (dias === 1 ? '' : 's');
+            dueNote.style.color = '';
+          } else {
+            dueNote.textContent = 'Se calcula solo';
+            dueNote.style.color = '';
+          }
         };
 
         root.addEventListener('click', async (e) => {
@@ -2129,12 +2168,31 @@ export async function openSlotSheet({ slotId } = {}) {
             return;
           }
 
+          const ini = e.target.closest('[data-start]');
+          if (ini) {
+            if (ini.dataset.start === 'today') {
+              start = today;
+              startInput.value = today;
+              startLabel.textContent = 'Otra fecha';
+              root.querySelectorAll('[data-start]').forEach((b) => b.setAttribute('aria-pressed', String(b === ini)));
+              renderDue();
+              return;
+            }
+
+            // Calendario del sistema para poner la fecha real de inicio.
+            try {
+              if (typeof startInput.showPicker === 'function') startInput.showPicker();
+              else { startInput.focus(); startInput.click(); }
+            } catch (_) { startInput.focus(); startInput.click(); }
+            return;
+          }
+
           if (e.target.closest('[data-sell]')) {
             const client = root.querySelector('[data-client]').value.trim();
             const priceCents = parseAmountToCents(root.querySelector('[data-price]').value);
 
             try {
-              const nueva = await sellSlot({ slotId: slot.id, client, months, priceCents, startDay: today });
+              const nueva = await sellSlot({ slotId: slot.id, client, months, priceCents, startDay: start });
               haptic(18);
               toast(`${client} · vence ${fmtLong(nueva.dueDate)}`);
               api.close();
@@ -2143,6 +2201,16 @@ export async function openSlotSheet({ slotId } = {}) {
               toast(err.message || 'No se pudo vender', 'warn');
             }
           }
+        });
+
+        startInput.addEventListener('change', () => {
+          if (!startInput.value) return;
+          start = startInput.value;
+          startLabel.textContent = fmtLong(start);
+          root.querySelectorAll('[data-start]').forEach((b) => {
+            b.setAttribute('aria-pressed', String(b.dataset.start === 'pick'));
+          });
+          renderDue();
         });
 
         renderDue();
