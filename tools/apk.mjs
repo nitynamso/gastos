@@ -273,6 +273,10 @@ function resignWithAllSchemes (apk, env) {
 function landingPage (m) {
   const mb = (m.size / 1024 / 1024).toFixed(1);
   const fecha = String(m.releasedAt || '').slice(0, 10);
+  const esPersonal = m.channel === 'personal';
+  const lead = esPersonal
+    ? 'Tus gastos, tus deudas y las pantallas que vendés.<br>Funciona sin internet.'
+    : 'Tus gastos y tus deudas, en bolívares y dólares.<br>Funciona sin internet.';
 
   return `<!doctype html>
 <html lang="es">
@@ -331,7 +335,7 @@ function landingPage (m) {
 <main>
   <div class="logo">∫</div>
   <h1>Cuánto</h1>
-  <p>Gastos, deudas y pantallas que vendés.<br>Funciona sin internet.</p>
+  <p>${lead}</p>
 
   <a class="btn" href="${m.apk}">Descargar e instalar</a>
   <div class="meta">Versión ${m.version} · ${mb} MB · ${fecha} · Android 7.0 o más</div>
@@ -501,6 +505,7 @@ function main () {
 
   const manifest = {
     app: 'app.cuanto.movil',
+    channel: PERSONAL ? 'personal' : 'publico',
     version,
     versionCode: versionCode(v),
     apk: finalName,
