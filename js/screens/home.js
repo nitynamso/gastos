@@ -43,6 +43,12 @@ export async function render() {
   const todayTx = monthTx.filter((t) => t.day === today && t.kind === (income ? 'income' : 'expense'));
 
   const totals = sum(monthTx);
+
+  // Saldo acumulado: todo lo que entró menos todo lo que salió, desde el principio.
+  const historico = await db.listTx({ start: '2000-01-01', end: today });
+  const totalHistorico = sum(historico);
+  const saldoVes = totalHistorico.incomeVes - totalHistorico.expenseVes;
+  const saldoUsd = totalHistorico.incomeUsd - totalHistorico.expenseUsd;
   const todayTotals = sum(todayTx);
 
   const mainVes = income ? totals.incomeVes : totals.expenseVes;
@@ -97,7 +103,7 @@ export async function render() {
         </div>
         <div class="top-actions">
           ${offline ? `<span class="offline-pill">${icon('wifi-off')} Offline</span>` : ''}
-          ${BUILD.services ? `<button class="icon-btn" data-act="go-services" aria-label="Servicios">${icon('tv')}</button>` : ''}
+
           <button class="icon-btn" data-act="refresh-rates" aria-label="Actualizar tasa">${icon('refresh')}</button>
           <button class="icon-btn" data-act="go" data-tab="settings" aria-label="Ajustes">${icon('gear')}</button>
         </div>
@@ -126,6 +132,8 @@ export async function render() {
           <span>${centsToDisplay(mainVes)}</span><span class="cur">Bs</span>
         </div>
         <div class="hero-usd num">≈ ${fmtUsd(mainUsd)}${rateNote ? ` <span class="dim">· ${esc(rateNote)}</span>` : ''}</div>
+        <div class="dim" style="font-size:11.5px;text-align:center;margin:10px 0 2px">Saldo acumulado: <b class="num" style="color:var(--text-2)">${fmtCompact(saldoVes, 'VES')}</b> <span style="opacity:.7">${fmtCompact(saldoUsd, 'USD')}</span></div>
+
         <div class="hero-foot">
           <div class="hero-stat">
             <span>${income ? 'Gastos' : 'Ingresos'}</span>
@@ -200,6 +208,10 @@ export async function render() {
           (${fmtUsd(Math.round(projection / (effRate || 1)))}). Faltan ${dim - elapsed} días.</p>
         </div>
       </section>` : ''}
+
+      ${BUILD.services ? `<button class="btn btn-block" data-act="go-analytics" style="margin-top:16px">
+        ${icon('chart')} Ver el análisis completo
+      </button>` : ''}
     `,
     after(root) {
       root.querySelector('[data-act="open-rate"]')?.addEventListener('keydown', (e) => {

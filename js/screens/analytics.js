@@ -10,6 +10,7 @@ import { fmtCompact, divRound } from '../lib/money.js';
 import { esc, money, icon, glyph } from '../ui.js';
 import { barChart, donut, heatmap } from '../charts.js';
 import { refresh } from '../router.js';
+import { BUILD } from '../lib/build.js';
 
 const ui = { period: 'day', currency: 'VES' };
 
@@ -125,6 +126,7 @@ export async function render() {
           <div class="sub">Dónde se va la plata</div>
         </div>
         <div class="top-actions">
+          ${BUILD.services ? `<button class="icon-btn" data-act="go-home" aria-label="Volver">${icon('back')}</button>` : ''}
           <div class="seg" style="width:96px">
             <button data-cur="VES" aria-selected="${cy === 'VES'}">Bs</button>
             <button data-cur="USD" aria-selected="${cy === 'USD'}">$</button>

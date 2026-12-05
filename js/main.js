@@ -31,12 +31,19 @@ const NATIVE = typeof window !== 'undefined' && !!(window.cordova || window.Capa
 // Cuatro secciones + el botón de agregar en el centro (5 ranuras: el FAB cae
 // justo en la columna del medio). Ajustes ya no es pestaña: se entra por el
 // engranaje del encabezado de Hoy.
+// Cinco ranuras con el botón de agregar al medio. En el canal personal la
+// cuarta es Servicios (lo que usa todos los días) y Análisis se entra desde
+// Hoy; en el público no existe Servicios, así que queda Análisis.
+const TAB_DEUDAS = { id: 'debts', label: 'Deudas', icon: 'debt' };
+const TAB_ANALISIS = { id: 'analytics', label: 'Análisis', icon: 'chart' };
+const TAB_SERVICIOS = { id: 'services', label: 'Servicios', icon: 'tv' };
+
 const TABS = [
   { id: 'home', label: 'Hoy', icon: 'home' },
   { id: 'moves', label: 'Movs', icon: 'list' },
   { id: 'add', label: '', icon: 'plus' },
-  { id: 'debts', label: 'Deudas', icon: 'debt' },
-  { id: 'analytics', label: 'Análisis', icon: 'chart' }
+  BUILD.services ? TAB_SERVICIOS : TAB_DEUDAS,
+  BUILD.services ? TAB_DEUDAS : TAB_ANALISIS
 ];
 
 const app = document.getElementById('app');
@@ -203,6 +210,7 @@ const actions = {
 
   // Servicios: las pantallas que vendo.
   'go-services'() { if (BUILD.services) go('services'); },
+  'go-analytics'() { go('analytics'); },
   'go-home'() { go('home'); },
   'new-service'() { if (BUILD.services) openServiceSheet(); },
   'new-sub'(el) { if (BUILD.services) openSubSheet({ serviceId: el.dataset.service }); },
