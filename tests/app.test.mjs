@@ -735,6 +735,39 @@ test('servicios: editar y borrar una cuenta', async () => {
   assert.equal(activas.length, 0, 'nada queda activo');
 });
 
+/* ---------- Actualizador ---------- */
+
+test('compara versiones para saber si hay actualización', async () => {
+  const { isNewer } = await import('../js/lib/update.js');
+  assert.equal(isNewer('1.0.26', '1.0.25'), true);
+  assert.equal(isNewer('1.0.25', '1.0.25'), false);
+  assert.equal(isNewer('1.1.0', '1.0.99'), true);
+  assert.equal(isNewer('0.9.9', '1.0.0'), false);
+  assert.equal(isNewer('2.0.0', '1.99.99'), true);
+});
+
+test('lee el version.json publicado y arma el enlace del APK', async () => {
+  const update = await import('../js/lib/update.js');
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ version: '9.9.9', apk: 'Cuanto-9.9.9.apk', size: 123 })
+  });
+
+  try {
+    const res = await update.checkForUpdate('https://ejemplo.dev/', { force: true });
+    assert.equal(res.ok, true);
+    assert.equal(res.hasUpdate, true);
+    assert.equal(res.apkUrl, 'https://ejemplo.dev/Cuanto-9.9.9.apk');
+  } finally {
+    globalThis.fetch = original;
+  }
+
+  // Sin dirección no intenta nada.
+  const vacio = await update.checkForUpdate('');
+  assert.equal(vacio.ok, false);
+});
+
 /* ---------- Servicios: pantallas que vendo ---------- */
 test('servicios: vender, renovar y suspender un puesto', async () => {
   const nets = (await store.listServices()).find((s) => s.id === 's-netflix');

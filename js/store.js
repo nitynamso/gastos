@@ -16,6 +16,8 @@ export const DEFAULT_SETTINGS = {
   /** Paleta de color: id de PRESETS o 'custom'. */
   palette: 'default',
   customColor: '#22D3EE',
+  /** Dónde se publican version.json y el APK (vacío = sin actualizador). */
+  updateUrl: '',
   tz: 'America/Caracas',
   onboarded: false,
   lastCategoryId: 'c-food',
@@ -93,6 +95,8 @@ export const state = {
   cats: [],
   accounts: [],
   services: [],
+  /** Último resultado del actualizador (o null). */
+  update: null,
   tab: 'home',
   version: 0,
   online: navigator.onLine,

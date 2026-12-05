@@ -7,9 +7,10 @@ import * as R from '../lib/rates.js';
 import { getKey, setKey, maskKey, testConnection } from '../lib/ai.js';
 import { getRules } from '../lib/learn.js';
 import { PRESETS, swatchFor } from '../lib/palette.js';
+import { APP_VERSION } from '../lib/version.js';
+import { checkForUpdate, isNewer } from '../lib/update.js';
 import { refresh } from '../router.js';
 
-const APP_VERSION = '1.0.0';
 
 export async function render() {
   const s = state.settings;
@@ -267,6 +268,39 @@ export async function render() {
       </section>
 
       <section class="sec">
+        <div class="sec-head"><span class="sec-title">Actualizaciones</span></div>
+        <div class="field">
+          <label class="field-label" for="s-upd">Dirección del actualizador</label>
+          <input class="input" id="s-upd" data-update-url inputmode="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://cuanto.pages.dev" value="${esc(s.updateUrl || '')}" />
+          <p class="dim" style="font-size:11.5px;margin-top:7px;line-height:1.5">
+            Donde publicás <code>version.json</code> y el APK. Vacío = la app no busca
+            actualizaciones. Se consulta una vez al día.
+          </p>
+        </div>
+        <div class="settings-group">
+          <button class="set-row" data-act="check-update">
+            <span class="ic">${icon('refresh')}</span>
+            <span class="grow">
+              <span class="t">Versión ${esc(APP_VERSION)}</span>
+              <span class="s">${state.update?.hasUpdate
+                ? `Hay una más nueva: ${esc(state.update.latest)}`
+                : 'Buscar actualización'}</span>
+            </span>
+            <span class="v">${state.update?.hasUpdate ? 'Buscar' : 'Revisar'}</span>
+          </button>
+          ${state.update?.hasUpdate ? `<button class="set-row" data-act="do-update">
+            <span class="ic">${icon('download')}</span>
+            <span class="grow">
+              <span class="t" style="color:var(--accent)">Descargar ${esc(state.update.latest)}</span>
+              <span class="s">Se abre el navegador y se instala encima</span>
+            </span>
+            <span class="v">${icon('chevron', 'chev')}</span>
+          </button>` : ''}
+        </div>
+      </section>
+
+      <section class="sec">
         <div class="sec-head"><span class="sec-title">Sistema</span></div>
         <div class="settings-group">
           <div class="set-row">
@@ -308,8 +342,25 @@ export async function render() {
       const nameInput = root.querySelector('[data-name]');
       nameInput.addEventListener('change', () => saveSettings({ name: nameInput.value.trim() }));
 
-      const apiInput = root.querySelector('[data-api]');
-      apiInput.addEventListener('change', async () => {
+      // Dirección del actualizador: se guarda al salir del campo.
+      const updInput = root.querySelector('[data-update-url]');
+      updInput?.addEventListener('change', async () => {
+        const url = updInput.value.trim();
+        await saveSettings({ updateUrl: url });
+        if (/^https?:\/\//i.test(url)) {
+          toast('Guardado · buscando…');
+          checkForUpdate(url, { force: true }).then((res) => {
+            if (res.ok && res.hasUpdate) toast(`Hay una versión nueva: ${res.latest}`);
+            else if (res.ok) toast('Ya estás en la última');
+            else toast(`No pude comprobar: ${res.reason}`, 'warn');
+            refresh();
+          });
+        } else {
+          toast('Actualizador desactivado');
+        }
+      });
+
+      const apiInput = root.querySelector('[data-api]');      apiInput.addEventListener('change', async () => {
         const url = apiInput.value.trim();
         await saveSettings({ apiEndpoint: url });
         if (/^https?:\/\//i.test(url)) {

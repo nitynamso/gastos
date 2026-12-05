@@ -47,13 +47,13 @@ async function main() {
   const ver = (cfg.match(/<widget[\s\S]*?\sversion="(\d+\.\d+\.\d+)"/) || [])[1];
   if (!ver) throw new Error('No pude leer la versión de native/config.xml');
 
-  const settingsPath = path.join(DEST, 'js', 'screens', 'settings.js');
-  let settings = await readFile(settingsPath, 'utf8');
-  if (!/const APP_VERSION = '[^']*';/.test(settings)) {
-    throw new Error('No encontré APP_VERSION en js/screens/settings.js');
+  const versionPath = path.join(DEST, 'js', 'lib', 'version.js');
+  let versionFile = await readFile(versionPath, 'utf8');
+  if (!/APP_VERSION = '[^']*';/.test(versionFile)) {
+    throw new Error('No encontré APP_VERSION en js/lib/version.js');
   }
-  settings = settings.replace(/const APP_VERSION = '[^']*';/, `const APP_VERSION = '${ver}';`);
-  await writeFile(settingsPath, settings, 'utf8');
+  versionFile = versionFile.replace(/APP_VERSION = '[^']*';/, `APP_VERSION = '${ver}';`);
+  await writeFile(versionPath, versionFile, 'utf8');
 
   const bytes = await du(DEST);
   console.log(`native/www listo · ${(bytes / 1024).toFixed(0)} KB · v${ver}`);

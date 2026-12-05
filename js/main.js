@@ -11,6 +11,7 @@ import { db } from './lib/db.js';
 import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from './ui.js';
 import { getKey, testConnection, clearKey } from './lib/ai.js';
 import { clearRules } from './lib/learn.js';
+import { checkForUpdate, openDownload } from './lib/update.js';
 
 import * as home from './screens/home.js';
 import * as moves from './screens/moves.js';
@@ -112,8 +113,22 @@ async function render() {
   }
 }
 
-/* ---------- Recordatorios ---------- */
+/* ---------- Actualizador ---------- */
 
+/** Consulta si hay versión nueva. Sin `force` la librería no golpea más de 1 vez al día. */
+async function checkUpdates({ force = false } = {}) {
+  const url = state.settings.updateUrl;
+  if (!url) { state.update = null; return null; }
+
+  const res = await checkForUpdate(url, { force });
+  if (res.ok) {
+    state.update = res;
+    notify('update');
+  }
+  return res;
+}
+
+/* ---------- Recordatorios ---------- */
 let reminderTimer = null;
 
 /** Texto del resumen semanal con los números de ahora (o null si no hay nada). */
@@ -147,6 +162,21 @@ const actions = {
     if (tx) openTxDetail(tx);
   },
   'new-debt'() { openDebtSheet(); },
+
+  async 'check-update'() {
+    const res = await checkUpdates({ force: true });
+    if (!res) { toast('Poné la dirección del actualizador', 'warn'); return; }
+    if (!res.ok) { toast(`No pude comprobar: ${res.reason}`, 'warn'); return; }
+    toast(res.hasUpdate ? `Hay una versión nueva: ${res.latest}` : 'Ya estás en la última');
+    refresh();
+  },
+
+  'do-update'() {
+    const url = state.update?.apkUrl;
+    if (!url) { toast('No sé de dónde descargar', 'warn'); return; }
+    openDownload(url);
+    toast('Descargando el APK en el navegador…');
+  },
 
   // Servicios: las pantallas que vendo.
   'go-services'() { go('services'); },
@@ -344,6 +374,11 @@ async function boot() {
   // Recordatorio diario: se reprograma en cada arranque porque Android borra
   // las alarmas cuando se reinicia el teléfono.
   syncRemindersSoon(1200);
+
+  // Actualizador: no bloquea el arranque y no consulta más de una vez al día.
+  if (state.settings.updateUrl) {
+    setTimeout(() => { checkUpdates().catch(() => {}); }, 2500);
+  }
 
   // Acciones directas desde el manifiesto (?action=).
   const params = new URLSearchParams(location.search);

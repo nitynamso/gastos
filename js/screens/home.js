@@ -102,6 +102,17 @@ export async function render() {
         </div>
       </header>
 
+      ${state.update?.hasUpdate ? `
+        <button class="card pad" data-act="do-update"
+                style="width:100%;text-align:left;display:flex;align-items:center;gap:12px;margin-top:12px">
+          <span class="ic" style="color:var(--accent)">${icon('download')}</span>
+          <span class="grow">
+            <span style="font-size:14px;font-weight:620;display:block">Versión ${esc(state.update.latest)} lista</span>
+            <span class="dim" style="font-size:11.5px">Tocá para descargarla e instalar encima</span>
+          </span>
+          ${icon('chevron', 'chev')}
+        </button>` : ''}
+
       <section class="hero">
         <div class="hero-head">
           <div class="hero-label">${income ? 'Ingreso' : 'Gasto'} de ${esc(monthName(month))}</div>

@@ -193,6 +193,83 @@ function sha256 (file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
+/* ---------- página de descarga ---------- */
+
+/**
+ * Se genera en dist/index.html y se publica junto al APK. Sirve para dos cosas:
+ * que alguien instale con un toque y que la app encuentre version.json al lado.
+ */
+function landingPage (m) {
+  const mb = (m.size / 1024 / 1024).toFixed(1);
+  const fecha = String(m.releasedAt || '').slice(0, 10);
+
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cuánto · descargar</title>
+<meta name="theme-color" content="#0A0C10">
+<style>
+  :root { color-scheme: dark }
+  * { box-sizing: border-box }
+  body {
+    margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 28px;
+    background: radial-gradient(120% 80% at 50% 0%, #14222a 0%, #0A0C10 60%);
+    color: #F3F6FB;
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { width: 100%; max-width: 380px; text-align: center }
+  .logo {
+    width: 74px; height: 74px; margin: 0 auto 18px; border-radius: 22px;
+    display: grid; place-items: center; font-size: 38px; font-weight: 800;
+    background: linear-gradient(150deg, #7DEBFA, #22D3EE); color: #04212A;
+    box-shadow: 0 14px 40px -14px rgba(34,211,238,.7);
+  }
+  h1 { font-size: 27px; margin: 0 0 6px; letter-spacing: -.03em }
+  p { margin: 0; color: #A4B1C3; font-size: 14px; line-height: 1.55 }
+  .btn {
+    display: block; margin: 26px 0 10px; padding: 17px; border-radius: 16px;
+    background: linear-gradient(150deg, #7DEBFA, #22D3EE); color: #04212A;
+    font-size: 16px; font-weight: 720; text-decoration: none;
+  }
+  .btn:active { transform: scale(.98) }
+  .meta { font-size: 12px; color: #6C7A8E; margin-top: 10px }
+  .pasos { text-align: left; margin-top: 26px; padding: 16px 18px;
+    background: #131821; border: 1px solid #242D3A; border-radius: 18px }
+  .pasos h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase;
+    color: #6C7A8E; margin: 0 0 10px }
+  .pasos ol { margin: 0; padding-left: 20px; color: #A4B1C3; font-size: 13.5px; line-height: 1.7 }
+  .pasos b { color: #F3F6FB }
+  footer { margin-top: 22px; font-size: 11.5px; color: #4d5866 }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">∫</div>
+  <h1>Cuánto</h1>
+  <p>Gastos, deudas y pantallas que vendés.<br>Funciona sin internet.</p>
+
+  <a class="btn" href="${m.apk}">Descargar e instalar</a>
+  <div class="meta">Versión ${m.version} · ${mb} MB · ${fecha}</div>
+
+  <div class="pasos">
+    <h2>Primera vez</h2>
+    <ol>
+      <li>Tocá <b>Descargar</b>.</li>
+      <li>Si Android avisa, permití <b>instalar apps desconocidas</b> para el navegador.</li>
+      <li>Abrí el archivo y tocá <b>Instalar</b>.</li>
+    </ol>
+  </div>
+
+  <footer>Las siguientes versiones se actualizan desde la misma app.</footer>
+</main>
+</body>
+</html>
+`;
+}
+
 /* ---------- instalación por USB ---------- */
 
 function install (apk, env) {
@@ -321,6 +398,10 @@ function main () {
     releasedAt: new Date().toISOString()
   };
   writeFileSync(path.join(DIST, 'version.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+  // Página de descarga: se sube junto con el APK y el version.json a cualquier
+  // hosting estático. Es la que se comparte para instalar.
+  writeFileSync(path.join(DIST, 'index.html'), landingPage(manifest), 'utf8');
 
   console.log('\n  ✓ APK listo');
   console.log(`    ${finalPath}`);
