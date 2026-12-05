@@ -759,6 +759,31 @@ test('servicios: editar y borrar una cuenta', async () => {
   assert.equal(activas.length, 0, 'nada queda activo');
 });
 
+test('metas de ahorro: juntar no es gastar', async () => {
+  const antes = await totalsNow();
+
+  const meta = await store.addGoal({ name: 'Nevera', targetCents: 500000, currency: 'VES' });
+  assert.equal(store.goalSavedCents(meta), 0);
+  assert.equal(store.goalLeftCents(meta), 500000);
+  assert.equal(store.goalProgress(meta), 0);
+
+  const conAporte = await store.addToGoal(meta.id, { amountCents: 200000 });
+  assert.equal(store.goalSavedCents(conAporte), 200000);
+  assert.equal(store.goalLeftCents(conAporte), 300000);
+  assert.equal(Math.round(store.goalProgress(conAporte) * 100), 40);
+
+  // Ahorrar NO toca los totales del mes.
+  const despues = await totalsNow();
+  assert.equal(despues.expenseVes, antes.expenseVes, 'aportar no es un gasto');
+  assert.equal(despues.incomeVes, antes.incomeVes);
+
+  // Al completarla, falta 0 y el progreso queda en 100.
+  await store.addToGoal(meta.id, { amountCents: 300000 });
+  const [final] = (await store.listGoals()).filter((g) => g.id === meta.id);
+  assert.equal(store.goalLeftCents(final), 0);
+  assert.equal(Math.round(store.goalProgress(final) * 100), 100);
+});
+
 /* ---------- Actualizador ---------- */
 
 test('compara versiones para saber si hay actualización', async () => {

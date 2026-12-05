@@ -1159,4 +1159,92 @@ export function saleStatus(sale, today = todayKey()) {
   return 'active';
 }
 
+
+/* ---------- Metas de ahorro ----------
+ *
+ * Una meta no es un gasto: juntar plata no la gasta. Se lleva aparte, con sus
+ * aportes, y la app solo muestra cuánto falta. Así no ensucia los totales.
+ */
+
+export function normalizeGoal(g) {
+  if (!g) return null;
+  return {
+    ...g,
+    targetCents: Math.max(0, Math.round(Number(g.targetCents) || 0)),
+    currency: g.currency === 'USD' ? 'USD' : 'VES',
+    contributions: Array.isArray(g.contributions) ? g.contributions : []
+  };
+}
+
+/** Lo que llevás ahorrado en esa meta. */
+export function goalSavedCents(goal) {
+  const g = normalizeGoal(goal);
+  return (g?.contributions || []).reduce((a, c) => a + (Number(c.amountCents) || 0), 0);
+}
+
+/** Cuánto falta (nunca negativo). */
+export function goalLeftCents(goal) {
+  const g = normalizeGoal(goal);
+  return Math.max(0, g.targetCents - goalSavedCents(g));
+}
+
+/** Progreso de 0 a 1. */
+export function goalProgress(goal) {
+  const g = normalizeGoal(goal);
+  if (!g || !g.targetCents) return 0;
+  return Math.min(1, goalSavedCents(g) / g.targetCents);
+}
+
+export async function listGoals() {
+  const all = (await db.all('goals')).map(normalizeGoal).filter((g) => g && !g.deletedAt);
+  return all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+export async function addGoal({ name, targetCents, currency = 'VES' } = {}) {
+  const clean = String(name || '').trim().slice(0, 60);
+  if (!clean) throw new Error('ponele un nombre a la meta');
+
+  const target = Math.round(Number(targetCents) || 0);
+  if (!(target > 0)) throw new Error('escribí cuánto querés juntar');
+
+  const goal = normalizeGoal({
+    id: uid(),
+    name: clean,
+    targetCents: target,
+    currency,
+    contributions: [],
+    createdAt: Date.now(),
+    deletedAt: null
+  });
+
+  await db.put('goals', goal, true);
+  notify('goals');
+  return goal;
+}
+
+/** Suma un aporte. No crea ningún movimiento: ahorrar no es gastar. */
+export async function addToGoal(id, { amountCents, day } = {}) {
+  const goal = normalizeGoal(await db.get('goals', id));
+  if (!goal) throw new Error('esa meta no existe');
+
+  const amount = Math.round(Number(amountCents) || 0);
+  if (!(amount > 0)) throw new Error('escribí cuánto aportás');
+
+  const next = {
+    ...goal,
+    contributions: [...goal.contributions, { id: uid(), amountCents: amount, day: day || todayKey(), at: Date.now() }],
+    updatedAt: Date.now()
+  };
+
+  await db.put('goals', next, true);
+  notify('goals');
+  return next;
+}
+
+export async function deleteGoal(id) {
+  const goal = normalizeGoal(await db.get('goals', id));
+  if (!goal) return;
+  await db.put('goals', { ...goal, deletedAt: Date.now() }, true);
+  notify('goals');
+}
 onChange(() => notify('db'));

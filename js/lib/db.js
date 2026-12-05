@@ -2,7 +2,7 @@
    API pequeña sobre promesas + un bus de cambios para que la UI reaccione. */
 
 const DB_NAME = 'cuanto';
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 
 let _db = null;
 let _opening = null;
@@ -82,6 +82,10 @@ export function open() {
         const s = db.createObjectStore('debts', { keyPath: 'id' });
         s.createIndex('by_due', 'dueDate');
         s.createIndex('by_updated', 'updatedAt');
+      }
+      if (!db.objectStoreNames.contains('goals')) {
+        // Metas de ahorro: lo que quiero juntar y lo que llevo.
+        db.createObjectStore('goals', { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains('services')) {
         // Servicios que vendo (Netflix, Disney+, Crunchyroll, Spotify...).
@@ -276,13 +280,14 @@ export const db = {
       subs: await this.all('subs'),
       slots: await this.all('slots'),
       sales: await this.all('sales'),
+      goals: await this.all('goals'),
       rates: await this.all('rates')
     };
   },
 
   async importAll(data) {
     const d = await open();
-    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv', 'debts', 'services', 'subs', 'slots', 'sales'], 'readwrite');
+    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv', 'debts', 'services', 'subs', 'slots', 'sales', 'goals'], 'readwrite');
     for (const t of data.transactions || []) tx.objectStore('tx').put(t);
     for (const c of data.categories || []) tx.objectStore('cats').put(c);
     for (const a of data.accounts || []) tx.objectStore('accounts').put(a);
@@ -303,7 +308,7 @@ export const db = {
 
   async wipe() {
     const d = await open();
-    const names = ['tx', 'shots', 'rates', 'cats', 'accounts', 'kv', 'debts', 'services', 'subs', 'slots', 'sales'];
+    const names = ['tx', 'shots', 'rates', 'cats', 'accounts', 'kv', 'debts', 'services', 'subs', 'slots', 'sales', 'goals'];
     const t = d.transaction(names, 'readwrite');
     for (const n of names) t.objectStore(n).clear();
     await new Promise((res, rej) => {

@@ -1,7 +1,7 @@
 /* Hojas (bottom sheets) de la app: registro rápido, tasa y detalle. */
 
 import { state, cat, catsOf, addTx, updateTx, account, saveSettings, rateForEdit, addDebt, updateDebt, deleteDebt, payDebt, unpayDebt, normalizeDebt, debtPaidCents, debtRemainingCents, removeDebtPayment, getDebt,
-  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, slotName, updateSlot, deleteSlot, setSalePhone, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
+  listServices, addService, updateService, listSubs, addSub, updateSub, deleteSub, listSlots, listSales, slotName, updateSlot, deleteSlot, setSalePhone, addGoal, listGoals, normalizeGoal, goalSavedCents, goalLeftCents, goalProgress, addToGoal, deleteGoal, activeSaleOf, sellSlot, renewSale, releaseSale, paySale, saleStatus, daysToDue } from './store.js';
 import { db } from './lib/db.js';
 import { todayKey, addDays, relativeDay, fmtLong, dueLabel, addPeriod } from './lib/dates.js';
 import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountToCents, centsToPlain, centsToDisplay } from './lib/money.js';
@@ -2519,6 +2519,149 @@ export async function openClientPhoneSheet(sale) {
           refresh();
         } catch (err) {
           toast(err.message || 'No se pudo guardar', 'warn');
+        }
+      });
+    }
+  });
+}
+
+
+/* ---------- Metas de ahorro ---------- */
+
+/** Crear una meta. */
+export async function openGoalSheet() {
+  const body = `
+    <div class="field">
+      <label class="field-label" for="g-name">¿Para qué estás juntando?</label>
+      <input class="input" id="g-name" data-name maxlength="60" placeholder="Ej. Nevera nueva" />
+    </div>
+    <div class="field">
+      <span class="field-label">¿Cuánto querés juntar?</span>
+      <div class="row" style="gap:8px;align-items:center">
+        <input class="input num grow" data-target inputmode="decimal" placeholder="0,00" style="font-weight:700" />
+        <div class="seg accent" data-cur-switch style="max-width:132px;flex:none">
+          <button data-cur="VES" aria-selected="true">Bs</button>
+          <button data-cur="USD" aria-selected="false">$</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  openSheet({
+    title: 'Nueva meta',
+    body,
+    foot: `<button class="btn btn-primary btn-block" data-save>Crear meta</button>`,
+    onMount(root, api) {
+      let currency = 'VES';
+
+      root.addEventListener('click', async (e) => {
+        const cur = e.target.closest('[data-cur]');
+        if (cur) {
+          currency = cur.dataset.cur;
+          root.querySelectorAll('[data-cur]').forEach((b) => b.setAttribute('aria-selected', String(b === cur)));
+          return;
+        }
+
+        if (!e.target.closest('[data-save]')) return;
+
+        try {
+          await addGoal({
+            name: root.querySelector('[data-name]').value,
+            targetCents: parseAmountToCents(root.querySelector('[data-target]').value),
+            currency
+          });
+          haptic(14);
+          toast('Meta creada');
+          api.close();
+          refresh();
+        } catch (err) {
+          toast(err.message || 'No se pudo crear', 'warn');
+        }
+      });
+    }
+  });
+}
+
+/** Detalle de una meta: lo que llevás y aportar. */
+export async function openGoalDetail(goal) {
+  const g = normalizeGoal(goal);
+  const salvado = goalSavedCents(g);
+  const falta = goalLeftCents(g);
+  const prog = Math.round(goalProgress(g) * 100);
+
+  const body = `
+    <div style="text-align:center;padding:2px 0 14px">
+      <div class="dim" style="font-size:12.5px">${esc(g.name)}</div>
+      <div class="num" style="font-size:27px;font-weight:720;margin-top:4px">${esc(money(salvado, g.currency))}</div>
+      <div class="dim" style="margin-top:3px;font-size:12px">de ${esc(money(g.targetCents, g.currency))}</div>
+      <div class="rank-track" style="margin:12px auto 0;display:block;max-width:220px">
+        <span class="rank-fill" style="display:block;width:${prog}%;background:${falta === 0 ? 'var(--income)' : 'var(--accent)'}"></span>
+      </div>
+      <div class="dim" style="font-size:11.5px;margin-top:8px">${falta === 0 ? 'Completa' : `${prog}% · faltan ${esc(money(falta, g.currency))}`}</div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">Aportar ahora</span>
+      <div class="row" style="gap:8px;align-items:center">
+        <input class="input num grow" data-amount inputmode="decimal" placeholder="0,00" style="font-size:19px;font-weight:700" />
+        <button class="btn btn-sm" data-all style="flex:none">Todo</button>
+      </div>
+    </div>
+
+    ${g.contributions.length ? `
+      <div class="settings-group" style="margin-top:6px">
+        ${[...g.contributions].reverse().slice(0, 6).map((c) => `
+          <div class="set-row">
+            <span class="ic">${icon('check')}</span>
+            <span class="grow">
+              <span class="t num">${esc(money(c.amountCents, g.currency))}</span>
+              <span class="s">${esc(fmtLong(c.day))}</span>
+            </span>
+          </div>`).join('')}
+      </div>` : ''}
+
+    <button class="link" data-del-goal style="margin:14px auto 12px;display:flex;justify-content:center;color:var(--expense)">
+      Borrar esta meta
+    </button>
+  `;
+
+  openSheet({
+    title: 'Meta de ahorro',
+    body,
+    foot: `<button class="btn btn-primary btn-block" data-add>Aportar</button>`,
+    onMount(root, api) {
+      const amtEl = root.querySelector('[data-amount]');
+
+      root.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-all]')) {
+          amtEl.value = centsToPlain(falta > 0 ? falta : 0);
+          return;
+        }
+
+        if (e.target.closest('[data-del-goal]')) {
+          const ok = await confirmSheet({
+            title: '¿Borrar esta meta?',
+            message: 'Se borra la meta y sus aportes. No toca tus gastos ni tus ingresos.',
+            confirm: 'Borrar meta'
+          });
+          if (!ok) return;
+          await deleteGoal(g.id);
+          toast('Meta borrada');
+          api.close();
+          refresh();
+          return;
+        }
+
+        if (!e.target.closest('[data-add]')) return;
+
+        try {
+          const next = await addToGoal(g.id, { amountCents: parseAmountToCents(amtEl.value) });
+          haptic(16);
+          toast(goalLeftCents(next) === 0 ? 'Meta completa' : `Aportado · faltan ${money(goalLeftCents(next), g.currency)}`);
+          api.close();
+          refresh();
+        } catch (err) {
+          toast(err.message || 'No se pudo aportar', 'warn');
         }
       });
     }

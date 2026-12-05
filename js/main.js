@@ -1,12 +1,12 @@
 /* Arranque, shell y cableado global. */
 
-import { state, init, subscribe, notify, getDebt, saveSettings, listDebts, listSubs, listSales } from './store.js';
+import { state, init, subscribe, notify, getDebt, saveSettings, listDebts, listSubs, listSales, listGoals } from './store.js';
 import { setMount, refresh, go } from './router.js';
 import { loadLocal, refresh as refreshRates, subscribe as subscribeRates } from './lib/rates.js';
 import { syncAllReminders, onReminderTap, REMINDER_TIME } from './lib/reminders.js';
 import { weeklyMessage } from './lib/weekly.js';
 import { todayKey, startOfWeek } from './lib/dates.js';
-import { openTxSheet, openTxDetail, openRateSheet, openDebtSheet, openDebtDetail, openServiceSheet, openSubSheet, openSlotSheet } from './sheet.js';
+import { openTxSheet, openTxDetail, openRateSheet, openDebtSheet, openDebtDetail, openServiceSheet, openSubSheet, openSlotSheet, openGoalSheet, openGoalDetail } from './sheet.js';
 import { db } from './lib/db.js';
 import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from './ui.js';
 import { getKey, testConnection, clearKey } from './lib/ai.js';
@@ -178,6 +178,13 @@ const actions = {
     if (tx) openTxDetail(tx);
   },
   'new-debt'() { openDebtSheet(); },
+
+  'new-goal'() { openGoalSheet(); },
+  async 'open-goal'(el) {
+    const goals = await listGoals();
+    const g = goals.find((x) => x.id === el.dataset.id);
+    if (g) openGoalDetail(g);
+  },
 
   async 'check-update'() {
     const res = await checkUpdates({ force: true });

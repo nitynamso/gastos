@@ -1,6 +1,6 @@
 /* Análisis: día, mes y año. Dónde se fuga la plata. */
 
-import { state, cat, byCategory } from '../store.js';
+import { state, cat, byCategory, sum, listGoals, goalSavedCents, goalLeftCents, goalProgress } from '../store.js';
 import { db } from '../lib/db.js';
 import {
   todayKey, addDays, addMonths, eachDay, monthKeyOf, monthName, monthLabelOnly,
@@ -102,6 +102,18 @@ export async function render() {
   }
 
   const insights = buildInsights({ inRange, inPrev, val, totalExp, prevExp, catRows: catRowsCur, totalCur, topDays, dow, dowAvg, cy, period: ui.period });
+
+  // Cierre del mes: el mes en curso contra el anterior completo.
+  const mesKey = monthKeyOf(today);
+  const mesPrevKey = monthKeyOf(addDays(`${mesKey}-01`, -1));
+  const txMes = all.filter((t) => t.day >= `${mesKey}-01` && t.day <= today);
+  const txPrev = all.filter((t) => t.day >= `${mesPrevKey}-01` && t.day <= `${mesPrevKey}-31`);
+  const totMes = sum(txMes);
+  const totPrev = sum(txPrev);
+  const gastoMes = cy === 'USD' ? totMes.expenseUsd : totMes.expenseVes;
+  const gastoPrev = cy === 'USD' ? totPrev.expenseUsd : totPrev.expenseVes;
+  const difPct = gastoPrev > 0 ? Math.round(((gastoMes - gastoPrev) / gastoPrev) * 100) : null;
+  const metas = await listGoals();
 
   const prevLabel = ui.period === 'day' ? 'los 30 días previos' : ui.period === 'month' ? 'los 12 meses previos' : 'el periodo previo';
 
@@ -260,7 +272,57 @@ export async function render() {
         ${insights.map((i) => `<div class="insight"><span class="ic">${icon(i.icon)}</span><p>${i.html}</p></div>`).join('')}
       </section>` : ''}
 
-      <div style="height:10px"></div>
+      <section class="sec">
+        <div class="sec-head">
+          <span class="sec-title">Cierre de ${esc(monthName(mesKey))}</span>
+          <span class="dim" style="font-size:11.5px;font-weight:600">contra ${esc(monthName(mesPrevKey))}</span>
+        </div>
+        <div class="card pad" style="padding:16px 15px">
+          <div class="row" style="align-items:baseline;gap:10px">
+            <span class="num" style="font-size:25px;font-weight:720;letter-spacing:-.03em">${esc(money(gastoMes, cy))}</span>
+            ${difPct !== null ? `<span class="pill ${difPct > 0 ? 'warn' : 'ok'}" style="margin-left:auto">${difPct > 0 ? '+' : ''}${difPct}%</span>` : ''}
+          </div>
+          <p class="dim" style="font-size:12px;margin-top:6px;line-height:1.5">
+            ${gastoPrev > 0
+              ? `El mes pasado gastaste ${esc(money(gastoPrev, cy))}.`
+              : 'Es el primer mes con datos, todavía no hay con qué comparar.'}
+          </p>
+        </div>
+      </section>
+
+      <section class="sec">
+        <div class="sec-head">
+          <span class="sec-title">Metas de ahorro</span>
+          <button class="link" data-act="new-goal">${icon('plus')} Nueva</button>
+        </div>
+        ${metas.length
+          ? metas.map((g) => {
+              const salvado = goalSavedCents(g);
+              const falta = goalLeftCents(g);
+              const prog = Math.round(goalProgress(g) * 100);
+              const listo = falta === 0;
+              return `
+                <button class="card pad" data-act="open-goal" data-id="${esc(g.id)}"
+                        style="width:100%;text-align:left;display:block;margin-bottom:10px;padding:15px 16px">
+                  <div class="row" style="align-items:baseline;gap:8px">
+                    <span style="font-size:14.5px;font-weight:650">${esc(g.name)}</span>
+                    <span class="num" style="margin-left:auto;font-size:13.5px;font-weight:680;color:${listo ? 'var(--income)' : 'var(--text)'}">${esc(money(salvado, g.currency))}</span>
+                  </div>
+                  <div class="rank-track" style="margin-top:9px;display:block">
+                    <span class="rank-fill" style="display:block;width:${prog}%;background:${listo ? 'var(--income)' : 'var(--accent)'}"></span>
+                  </div>
+                  <div class="dim" style="font-size:11.5px;margin-top:7px">
+                    ${listo ? 'Completa' : `${prog}% · faltan ${esc(money(falta, g.currency))} de ${esc(money(g.targetCents, g.currency))}`}
+                  </div>
+                </button>`;
+            }).join('')
+          : `<div class="card pad empty" style="padding:22px 18px">
+               <div class="empty-ico">${icon('target', 'ico-lg')}</div>
+               <h3>Sin metas todavía</h3>
+               <p>Juntá para algo concreto y mirá cómo avanza. Ahorrar no se descuenta de tus gastos.</p>
+               <button class="btn btn-primary btn-sm" style="margin-top:14px" data-act="new-goal">Crear una meta</button>
+             </div>`}
+      </section>
     `,
     after(root) {
       root.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => {
