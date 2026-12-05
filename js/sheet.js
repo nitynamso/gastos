@@ -2262,7 +2262,23 @@ export async function openSlotSheet({ slotId } = {}) {
       <div class="set-row"><span class="ic">${icon('calendar')}</span><span class="grow"><span class="t">${esc(fmtLong(sale.dueDate))}</span><span class="s">Vence</span></span></div>
       <div class="set-row"><span class="ic">${icon('tag')}</span><span class="grow"><span class="t">${esc(sale.client)}</span><span class="s">Cliente</span></span></div>
       <div class="set-row"><span class="ic">${icon('phone')}</span><span class="grow"><span class="t" style="white-space:normal">${esc(sub?.email || 'Sin correo')}</span><span class="s">Cuenta</span></span></div>
+      ${sale.currency === 'USD' && rate > 0 ? `<div class="set-row">
+        <span class="ic">${icon('swap')}</span>
+        <span class="grow">
+          <span class="t num">≈ ${esc(fmtVes(convert(sale.priceCents, 'USD', 'VES', rate)))}</span>
+          <span class="s">Si te paga en bolívares, al cambio de hoy</span>
+        </span>
+      </div>` : ''}
     </div>
+
+    <button class="set-row" data-wa style="margin-top:10px;width:100%">
+      <span class="ic" style="color:var(--income)">${icon('send')}</span>
+      <span class="grow">
+        <span class="t">Cobrar por WhatsApp</span>
+        <span class="s">Manda el vencimiento y el monto</span>
+      </span>
+      ${icon('chevron', 'chev')}
+    </button>
 
     ${debe ? `
       <div class="field" style="margin-top:16px">
@@ -2316,6 +2332,19 @@ export async function openSlotSheet({ slotId } = {}) {
           } catch (err) {
             toast(err.message || 'No se pudo renovar', 'warn');
           }
+          return;
+        }
+
+        if (e.target.closest('[data-wa]')) {
+          const cuanto = sale.currency === 'USD' && rate > 0
+            ? `${fmtMoney(sale.priceCents, sale.currency)} (${fmtVes(convert(sale.priceCents, 'USD', 'VES', rate))} al cambio de hoy)`
+            : fmtMoney(sale.priceCents, sale.currency);
+
+          const texto = `Hola ${sale.client}, tu pantalla de ${service?.name || 'streaming'} vence el ${fmtLong(sale.dueDate)}. Son ${cuanto}. ¿Renovamos?`;
+          const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+
+          if (globalThis.cordova) globalThis.open(url, '_system');
+          else globalThis.open(url, '_blank', 'noopener');
           return;
         }
 

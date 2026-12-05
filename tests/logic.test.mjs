@@ -420,6 +420,26 @@ test('avisa de una deuda el día antes a las 9:00', () => {
   assert.notEqual(a, debtReminderId('abc-124'));
 });
 
+test('avisa de una pantalla vendida dos días antes', async () => {
+  const { saleReminderWhen } = await import('../js/lib/reminders.js');
+  const now = new Date(2026, 11, 1, 12, 0, 0).getTime(); // 1 dic 2026, mediodía
+
+  // Vence el 10: avisa el 8 a las 10.
+  const pronto = saleReminderWhen('2026-12-10', now);
+  assert.equal(pronto.tipo, 'pronto');
+  assert.equal(pronto.when.getDate(), 8);
+  assert.equal(pronto.when.getHours(), 10);
+
+  // Vence el 2: el aviso de dos días ya pasó, avisa el mismo día.
+  const hoy = saleReminderWhen('2026-12-02', now);
+  assert.equal(hoy.tipo, 'hoy');
+  assert.equal(hoy.when.getDate(), 2);
+
+  // Ya vencida: no se programa nada.
+  assert.equal(saleReminderWhen('2026-11-01', now), null);
+  assert.equal(saleReminderWhen(null, now), null);
+});
+
 /* ---------- Resumen semanal ---------- */
 
 const CATS = [

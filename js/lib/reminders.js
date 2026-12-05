@@ -12,6 +12,8 @@ const REMINDER_ID = 9001;
 const WEEKLY_ID = 9002;
 const CHANNEL_ID = 'recordatorios';
 const DEBT_HOUR = 9;
+/** Aviso de las pantallas: dos días antes y el mismo día, a las 10. */
+const SALE_HOUR = 10;
 /** Domingo 12:00. */
 export const WEEKLY_WHEN = { weekday: 0, hour: 12 };
 
@@ -198,7 +200,7 @@ async function scheduleDebts(p, debts) {
  * avisos viejos de deudas ya pagadas o con otra fecha. Se llama al arrancar, al
  * volver del segundo plano y cada vez que cambian los ajustes o las deudas.
  */
-export async function syncAllReminders(settings, debts = [], weekly = null) {
+export async function syncAllReminders(settings, debts = [], weekly = null, sales = []) {
   if (!remindersAvailable()) {
     // En la web no hay plugin y no tiene sentido esperar.
     if (!globalThis.cordova) return { ok: false, reason: 'unsupported' };
@@ -219,6 +221,9 @@ export async function syncAllReminders(settings, debts = [], weekly = null) {
     if (settings?.debtRemindersEnabled !== false) {
       count += await scheduleDebts(p, debts);
     }
+    if (settings?.saleRemindersEnabled !== false) {
+      count += await scheduleSales(p, sales);
+    }
     if (settings?.weeklySummaryEnabled !== false) {
       count += await scheduleWeekly(p, weekly);
     }
@@ -229,6 +234,57 @@ export async function syncAllReminders(settings, debts = [], weekly = null) {
   }
 }
 
+
+/* ---------- Aviso de las pantallas que vendo ---------- */
+
+/** Cuándo avisar de una venta: dos días antes (o hoy si ya pasó ese día). */
+export function saleReminderWhen(dueDate, now = Date.now()) {
+  if (!dueDate) return null;
+
+  const dosAntes = atLocal(addDays(dueDate, -2), SALE_HOUR);
+  if (dosAntes && dosAntes.getTime() > now) return { when: dosAntes, tipo: 'pronto' };
+
+  const mismoDia = atLocal(dueDate, SALE_HOUR);
+  if (mismoDia && mismoDia.getTime() > now) return { when: mismoDia, tipo: 'hoy' };
+
+  return null;
+}
+
+/** Id numérico estable para una venta (rango aparte del de las deudas). */
+export function saleReminderId(saleId) {
+  let h = 0;
+  const s = String(saleId || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return 900000 + (Math.abs(h) % 99999);
+}
+
+async function scheduleSales(p, sales) {
+  let count = 0;
+
+  for (const sale of sales || []) {
+    const aviso = saleReminderWhen(sale?.dueDate);
+    if (!aviso) continue;
+
+    const quien = sale.cliente || 'Cliente';
+    const que = sale.servicio ? ` · ${sale.servicio}` : '';
+    const plata = sale.precio || '';
+
+    await p.schedule({
+      id: saleReminderId(sale.id),
+      title: aviso.tipo === 'hoy' ? 'Vence hoy' : 'Vence en 2 días',
+      text: `${quien}${que}${plata ? ` · ${plata}` : ''}`,
+      trigger: { at: aviso.when },
+      androidChannelId: CHANNEL_ID,
+      foreground: false,
+      launch: true,
+      autoClear: true,
+      data: { action: 'services' }
+    });
+    count++;
+  }
+
+  return count;
+}
 /** Compatibilidad: solo el diario. */
 export async function syncReminder(settings) {
   return syncAllReminders(settings, []);

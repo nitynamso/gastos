@@ -33,6 +33,8 @@ export const DEFAULT_SETTINGS = {
   debtRemindersEnabled: true,
   /** Resumen de la semana el domingo al mediodía (solo APK). */
   weeklySummaryEnabled: true,
+  /** Aviso de las pantallas que vendo (solo APK, canal personal). */
+  saleRemindersEnabled: true,
   /** URL absoluta del endpoint de tasas. Vacío = mismo origen (/api/rates).
    *  En Cordova/Capacitor, `file://` no tiene servidor: hay que apuntar aquí
    *  a la función desplegada en Cloudflare. */

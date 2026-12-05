@@ -1,6 +1,6 @@
 /* Arranque, shell y cableado global. */
 
-import { state, init, subscribe, notify, getDebt, saveSettings, listDebts, listSubs } from './store.js';
+import { state, init, subscribe, notify, getDebt, saveSettings, listDebts, listSubs, listSales } from './store.js';
 import { setMount, refresh, go } from './router.js';
 import { loadLocal, refresh as refreshRates, subscribe as subscribeRates } from './lib/rates.js';
 import { syncAllReminders, onReminderTap, REMINDER_TIME } from './lib/reminders.js';
@@ -12,6 +12,7 @@ import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from
 import { getKey, testConnection, clearKey } from './lib/ai.js';
 import { clearRules } from './lib/learn.js';
 import { checkForUpdate, openDownload } from './lib/update.js';
+import { fmtMoney } from './lib/money.js';
 import { BUILD } from './lib/build.js';
 
 import * as home from './screens/home.js';
@@ -147,11 +148,24 @@ function syncRemindersSoon(delay = 600) {
   reminderTimer = setTimeout(async () => {
     try {
       const [debts, weekly] = await Promise.all([listDebts(), buildWeekly()]);
-      await syncAllReminders(state.settings, debts, weekly);
+      const ventas = BUILD.services ? await ventasParaAviso() : [];
+      await syncAllReminders(state.settings, debts, weekly, ventas);
     } catch (err) {
       console.warn('[reminders]', err);
     }
   }, delay);
+}
+
+/** Lo que necesita el aviso de cada pantalla vendida. */
+async function ventasParaAviso() {
+  const ventas = (await listSales()).filter((s) => s.status === 'active');
+  return ventas.map((s) => ({
+    id: s.id,
+    cliente: s.client,
+    dueDate: s.dueDate,
+    servicio: (state.services || []).find((x) => x.id === s.serviceId)?.name || '',
+    precio: fmtMoney(s.priceCents, s.currency)
+  }));
 }
 
 /* ---------- Acciones globales ---------- */
@@ -416,6 +430,7 @@ function bridgeNative() {
     if (action === 'add') openTxSheet({ kind: 'expense' });
     else if (action === 'debts') go('debts');
     else if (action === 'analytics') go('analytics');
+    else if (action === 'services' && BUILD.services) go('services');
   });
 
   // Botón/gesto atrás de Android: cierra la hoja, vuelve a Hoy, o sale.
