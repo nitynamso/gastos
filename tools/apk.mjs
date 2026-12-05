@@ -114,6 +114,20 @@ function run (label, args, opts = {}) {
   if (res.status !== 0) die(`${label} falló (código ${res.status})`);
 }
 
+/** Ejecuta un binario del sistema (los .bat necesitan cmd). */
+function runExe (label, file, args, env) {
+  step(label);
+  const esBat = /\.(bat|cmd)$/i.test(file);
+  // El entorno de compilación tiene un PATH propio: cmd.exe va por ruta absoluta.
+  const shell = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe';
+  const res = esBat
+    ? spawnSync(shell, ['/c', file, ...args], { stdio: 'inherit', cwd: ROOT, env })
+    : spawnSync(file, args, { stdio: 'inherit', cwd: ROOT, env });
+
+  if (res.error) die(`${label}: ${res.error.message}`);
+  if (res.status !== 0) die(`${label} falló (código ${res.status})`);
+}
+
 /* ---------- versión ---------- */
 
 function readVersion () {
@@ -193,6 +207,53 @@ function sha256 (file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
+/**
+ * Vuelve a firmar el APK con los tres esquemas (v1, v2 y v3).
+ *
+ * Gradle deja el APK firmado únicamente con v2, que es válido para Android 7+
+ * pero no para todos los instaladores: los de MIUI (Xiaomi) y algunos ROMs
+ * chinos lo rechazan con "problema al analizar el paquete". Con v1 y v3
+ * también, el archivo lo acepta cualquier instalador.
+ */
+function resignWithAllSchemes (apk, env) {
+  const sdk = env.ANDROID_HOME || path.join(env.LOCALAPPDATA || '', 'Android', 'sdk');
+  const builds = path.join(sdk, 'build-tools');
+
+  let signer = null;
+  if (existsSync(builds)) {
+    const versiones = readdirSync(builds)
+      .filter((d) => /^\d+\.\d+\.\d+$/.test(d))
+      .sort((a, b) => Number(a.split('.')[0]) - Number(b.split('.')[0]) || Number(a.split('.')[1]) - Number(b.split('.')[1]));
+    for (const v of versiones.reverse()) {
+      const cand = path.join(builds, v, 'apksigner.bat');
+      if (existsSync(cand)) { signer = cand; break; }
+    }
+  }
+
+  if (!signer) {
+    console.log('\n  ! No encontré apksigner: el APK queda firmado solo con v2.');
+    console.log('    Algunos instaladores (MIUI) pueden rechazarlo.');
+    return;
+  }
+
+  const creds = readCreds();
+  const alias = creds.alias;
+  const pass = creds.keyPassword || creds.storePassword;
+
+  step('firmando con v1 + v2 + v3 (para que lo acepte cualquier instalador)');
+  runExe('apksigner', signer, [
+    'sign',
+    '--ks', creds.store,
+    '--ks-key-alias', alias,
+    '--ks-pass', `pass:${creds.storePassword}`,
+    '--key-pass', `pass:${pass}`,
+    '--v1-signing-enabled', 'true',
+    '--v2-signing-enabled', 'true',
+    '--v3-signing-enabled', 'true',
+    apk
+  ], env);
+}
+
 /* ---------- página de descarga ---------- */
 
 /**
@@ -242,6 +303,17 @@ function landingPage (m) {
     color: #6C7A8E; margin: 0 0 10px }
   .pasos ol { margin: 0; padding-left: 20px; color: #A4B1C3; font-size: 13.5px; line-height: 1.7 }
   .pasos b { color: #F3F6FB }
+  .ayuda { margin-top: 14px; text-align: left; background: #131821;
+    border: 1px solid #242D3A; border-radius: 18px; padding: 0 18px }
+  .ayuda summary { padding: 14px 0; cursor: pointer; font-size: 13px;
+    font-weight: 620; color: #A4B1C3; list-style: none }
+  .ayuda summary::-webkit-details-marker { display: none }
+  .ayuda summary::after { content: " +"; color: #6C7A8E }
+  .ayuda[open] summary::after { content: " –" }
+  .ayuda dl { margin: 0 0 16px; font-size: 13px; line-height: 1.6 }
+  .ayuda dt { color: #F3F6FB; font-weight: 620; margin-top: 12px }
+  .ayuda dd { margin: 3px 0 0; color: #8d99a8 }
+  .ayuda b { color: #A4B1C3 }
   footer { margin-top: 22px; font-size: 11.5px; color: #4d5866 }
 </style>
 </head>
@@ -252,7 +324,7 @@ function landingPage (m) {
   <p>Gastos, deudas y pantallas que vendés.<br>Funciona sin internet.</p>
 
   <a class="btn" href="${m.apk}">Descargar e instalar</a>
-  <div class="meta">Versión ${m.version} · ${mb} MB · ${fecha}</div>
+  <div class="meta">Versión ${m.version} · ${mb} MB · ${fecha} · Android 7.0 o más</div>
 
   <div class="pasos">
     <h2>Primera vez</h2>
@@ -262,6 +334,28 @@ function landingPage (m) {
       <li>Abrí el archivo y tocá <b>Instalar</b>.</li>
     </ol>
   </div>
+
+  <details class="ayuda">
+    <summary>¿No se instala? Las 4 causas</summary>
+    <dl>
+      <dt>«Problema al analizar el paquete»</dt>
+      <dd>La descarga quedó incompleta. Volvé a descargarlo con <b>Wi-Fi</b> y
+      abrí el archivo desde <b>Descargas</b>, no desde el aviso.</dd>
+
+      <dt>«La app no está instalada» / conflicto</dt>
+      <dd>Ya hay una versión con otra firma. Entrá a Ajustes → Aplicaciones,
+      buscá <b>Cuánto</b>, desinstalala y volvé a instalar.</dd>
+
+      <dt>Xiaomi / MIUI</dt>
+      <dd>Ajustes → Contraseñas y seguridad → <b>Instalación de apps</b>:
+      habilitá tu navegador y <b>desactivá «Análisis de MIUI»</b> para esa
+      instalación.</dd>
+
+      <dt>«La app no es compatible»</dt>
+      <dd>Necesita <b>Android 7.0 o superior</b>. En equipos de 32 bits también
+      funciona.</dd>
+    </dl>
+  </details>
 
   <footer>Las siguientes versiones se actualizan desde la misma app.</footer>
 </main>
@@ -381,8 +475,12 @@ function main () {
   const finalPath = path.join(DIST, finalName);
   copyFileSync(apk, finalPath);
 
+  // Gradle firma solo con v2. Algunos instaladores (MIUI, entre otros) rechazan
+  // un APK sin v1/v3 y el usuario ve "problema al analizar el paquete".
+  resignWithAllSchemes(finalPath, env);
+
   // Copia con nombre estable, cómoda para un enlace de descarga fijo.
-  copyFileSync(apk, path.join(DIST, 'Cuanto.apk'));
+  copyFileSync(finalPath, path.join(DIST, 'Cuanto.apk'));
 
   const size = statSync(finalPath).size;
   const hash = sha256(finalPath);
