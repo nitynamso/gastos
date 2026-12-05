@@ -41,6 +41,12 @@ export async function render() {
         </div>
       </header>
 
+      <div class="seg" data-settings-tab role="tablist" aria-label="Sección de ajustes" style="margin-top:2px">
+        <button role="tab" data-val="prefs" aria-selected="true">Preferencias</button>
+        <button role="tab" data-val="data" aria-selected="false">Datos</button>
+      </div>
+
+      <div data-panel="prefs">
       <div class="field" style="margin-top:2px">
         <label class="field-label" for="s-name">Tu nombre (para el saludo)</label>
         <input class="input" id="s-name" data-name placeholder="Ej. Daniel" value="${esc(s.name || '')}" autocomplete="given-name" />
@@ -221,6 +227,9 @@ export async function render() {
         </div>
       </section>
 
+      </div>
+
+      <div data-panel="data" style="display:none">
       <section class="sec">
         <div class="sec-head"><span class="sec-title">Organización</span></div>
         <div class="settings-group">
@@ -338,8 +347,23 @@ export async function render() {
         Cuánto ${APP_VERSION} · funciona sin internet<br>
         Hecho para llevar las cuentas en bolívares y dólares.
       </p>
+      </div>
     `,
     after(root) {
+      // Dos pantallas en una: preferencias arriba, datos abajo.
+      root.querySelectorAll('[data-settings-tab] [data-val]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cual = btn.dataset.val;
+          root.querySelectorAll('[data-settings-tab] [data-val]').forEach((b) => {
+            b.setAttribute('aria-selected', String(b === btn));
+          });
+          root.querySelectorAll('[data-panel]').forEach((p) => {
+            p.style.display = p.dataset.panel === cual ? '' : 'none';
+          });
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        });
+      });
+
       const nameInput = root.querySelector('[data-name]');
       nameInput.addEventListener('change', () => saveSettings({ name: nameInput.value.trim() }));
 
