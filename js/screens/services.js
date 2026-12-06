@@ -107,23 +107,34 @@ export async function render() {
         ${misSubs.map((sub) => {
           const suyos = slots.filter((x) => x.subId === sub.id);
           const libres = suyos.filter((x) => !activeSaleOf(activas, x.id)).length;
+          const vencidas = suyos.filter((x) => {
+            const s = activeSaleOf(activas, x.id);
+            return s && daysToDue(s, today) < 0;
+          }).length;
+
           return `
-            <div class="card" style="padding:14px 14px 6px;margin-bottom:10px">
-              <button data-act="open-sub" data-id="${esc(sub.id)}"
-                      style="display:flex;align-items:center;gap:10px;padding:0 2px 10px;width:100%;text-align:left">
+            <div class="card acct">
+              <button class="acct-head" data-act="toggle-sub" aria-expanded="false"
+                      style="display:flex;align-items:center;gap:10px;padding:14px 14px;width:100%;text-align:left">
                 ${serviceBadge(service)}
                 <div class="grow" style="min-width:0">
                   <div style="font-size:14px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                     ${esc(sub.email || 'Sin correo')}
                   </div>
                   <div class="dim" style="font-size:11.5px">
-                    ${suyos.length} puesto${suyos.length === 1 ? '' : 's'} · ${libres} libre${libres === 1 ? '' : 's'}
+                    ${suyos.length} puesto${suyos.length === 1 ? '' : 's'} · ${libres} libre${libres === 1 ? '' : 's'}${vencidas ? ` · <span style="color:var(--expense);font-weight:650">${vencidas} vencida${vencidas === 1 ? '' : 's'}</span>` : ''}
                   </div>
                 </div>
-                ${icon('chevron', 'chev')}
+                ${icon('chevron', 'chev acct-chev')}
               </button>
-              <div class="tx-list" style="margin:0 -14px">
-                ${suyos.map((slot) => slotRow(slot, activeSaleOf(activas, slot.id), service, today, rate)).join('')}
+              <div class="acct-body" data-body hidden>
+                <div class="tx-list" style="margin:0 -14px">
+                  ${suyos.map((slot) => slotRow(slot, activeSaleOf(activas, slot.id), service, today, rate)).join('')}
+                </div>
+                <button class="link" data-act="open-sub" data-id="${esc(sub.id)}"
+                        style="margin:6px auto 14px;display:flex;justify-content:center">
+                  Editar esta cuenta
+                </button>
               </div>
             </div>`;
         }).join('')}

@@ -218,6 +218,17 @@ const actions = {
     const sub = (await listSubs()).find((s) => s.id === el.dataset.id);
     if (sub) openSubSheet({ sub });
   },
+  // Acordeon de la cuenta: abre y cierra sin recargar la pantalla.
+  'toggle-sub'(el) {
+    const card = el.closest('.acct');
+    const body = card?.querySelector('[data-body]');
+    if (!body) return;
+
+    const abrir = body.hidden;
+    body.hidden = !abrir;
+    el.setAttribute('aria-expanded', String(abrir));
+    card.classList.toggle('is-open', abrir);
+  },
   'open-slot'(el) { if (BUILD.services) openSlotSheet({ slotId: el.dataset.id }); },
 
   // El switch "Debo / Me deben" de la pantalla de Deudas.

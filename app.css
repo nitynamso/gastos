@@ -669,6 +669,12 @@ svg.chart text { font-family: var(--font); fill: var(--text-3); font-size: 9.5px
 .amount-conv b { color: var(--text-2); font-weight: 650; }
 
 /* Teclado */
+.acct { padding: 0; margin-bottom: 10px; overflow: hidden; }
+.acct-head { border-radius: 18px; }
+.acct-body[hidden] { display: none; }
+.acct-chev { transition: transform .18s ease; flex: none; }
+.acct.is-open .acct-chev { transform: rotate(90deg); }
+
 .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 2px 0 6px; }
 .key {
   height: 46px; border-radius: 14px;
