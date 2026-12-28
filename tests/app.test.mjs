@@ -784,6 +784,20 @@ test('metas de ahorro: juntar no es gastar', async () => {
   assert.equal(Math.round(store.goalProgress(final) * 100), 100);
 });
 
+test('una deuda guarda su captura, igual que un movimiento', async () => {
+  const d = await store.addDebt({ what: 'Préstamo para la medicina', amountCents: 100000, dir: 'owed', currency: 'VES' });
+
+  const blob = { bytes: 'captura-falsa' };
+  await db.putShot(d.id, blob);
+
+  const guardada = await db.getShot(d.id);
+  assert.ok(guardada, 'la captura queda guardada');
+  assert.deepEqual(guardada.blob, blob);
+
+  await db.delShot(d.id);
+  assert.ok(!(await db.getShot(d.id)), 'se puede quitar');
+});
+
 /* ---------- Actualizador ---------- */
 
 test('compara versiones para saber si hay actualización', async () => {

@@ -1167,6 +1167,12 @@ export async function openTxDetail(tx) {
           <img src="${objectUrl}" alt="Captura del pago" style="width:100%;border-radius:14px;border:1px solid var(--line)" />
         </div>` : ''}
 
+      ${shotUrl ? `
+        <div class="field">
+          <span class="field-label">Captura</span>
+          <img src="${shotUrl}" alt="Captura de la deuda" style="width:100%;border-radius:14px;border:1px solid var(--line)" />
+        </div>` : ''}
+
       <div style="height:16px"></div>
     `,
     foot: `
@@ -1323,7 +1329,9 @@ export async function openDebtSheet({ debt = null, dir = null } = {}) {
     currency: debt?.currency || state.settings.defaultCurrency || 'VES',
     categoryId: debt?.categoryId || 'c-other',
     dueDate: debt?.dueDate || null,
-    note: debt?.note || ''
+    note: debt?.note || '',
+    shot: null,
+    removeShot: false
   };
 
   const body = `
@@ -1370,6 +1378,20 @@ export async function openDebtSheet({ debt = null, dir = null } = {}) {
              placeholder="${meDeben ? 'Ej. le presté para la medicina' : 'Ej. me prestó para la medicina'}"
              value="${esc(draft.note)}" />
     </div>
+
+    <div class="field" style="padding-bottom:12px">
+      <span class="field-label">Captura (opcional)</span>
+      <button class="capture-slot" type="button" data-cap-toggle style="margin-top:0">
+        <span class="ph">${icon('camera')}</span>
+        <span class="grow" data-cap-label>Adjuntar captura</span>
+        ${icon('chevron', 'chev')}
+      </button>
+      <div data-cap-preview style="margin-top:9px"></div>
+      <input type="file" accept="image/*" capture="environment" data-file hidden />
+      <p class="dim" style="font-size:11px;line-height:1.45;margin-top:6px">
+        Por ejemplo la captura de la transferencia o el mensaje de lo que te prestaron.
+      </p>
+    </div>
   `;
 
   openSheet({
@@ -1386,6 +1408,39 @@ export async function openDebtSheet({ debt = null, dir = null } = {}) {
       const dueButtons = root.querySelectorAll('[data-due]');
       const dateInput = root.querySelector('[data-date]');
       const saveBtn = root.querySelector('[data-save]');
+
+      // Captura del comprobante: la transferencia o el mensaje del préstamo.
+      const previewEl = root.querySelector('[data-cap-preview]');
+      const fileInput = root.querySelector('[data-file]');
+      const capLabel = root.querySelector('[data-cap-label]');
+      let previewUrl = null;
+
+      async function applyDebtShot(source) {
+        if (!source) return;
+        toast('Optimizando captura…', 'ok', 1200);
+        try {
+          const blob = await compressImage(source);
+          draft.shot = blob;
+          draft.removeShot = false;
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          previewUrl = URL.createObjectURL(blob);
+          previewEl.innerHTML = `
+            <div class="capture-preview">
+              <img src="${previewUrl}" alt="Captura adjunta" />
+              <span class="grow">Captura lista · ${(blob.size / 1024).toFixed(0)} KB</span>
+              <button class="icon-btn sm ghost" data-remove-shot aria-label="Quitar">${icon('close')}</button>
+            </div>`;
+          if (capLabel) capLabel.textContent = 'Cambiar captura';
+        } catch (err) {
+          toast('No se pudo adjuntar la captura', 'warn');
+        }
+      }
+
+      fileInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) await applyDebtShot(file);
+      });
 
       function renderChips() {
         chipsEl.innerHTML = catsOf('expense').map((c) => `
@@ -1430,6 +1485,21 @@ export async function openDebtSheet({ debt = null, dir = null } = {}) {
       }
 
       root.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-cap-toggle]')) {
+          const shot = await takePhoto(fileInput);
+          if (shot) await applyDebtShot(shot);
+          return;
+        }
+
+        if (e.target.closest('[data-remove-shot]')) {
+          draft.shot = null;
+          draft.removeShot = true;
+          if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+          previewEl.innerHTML = '';
+          if (capLabel) capLabel.textContent = 'Adjuntar captura';
+          return;
+        }
+
         const cur = e.target.closest('[data-cur]');
         if (cur) {
           if (cur.dataset.cur === draft.currency) return;
@@ -1497,14 +1567,25 @@ export async function openDebtSheet({ debt = null, dir = null } = {}) {
 
         saveBtn.disabled = true;
         try {
+          let idDeuda = debt?.id || null;
+
           if (editing) {
             await updateDebt(debt.id, payload);
             toast('Deuda actualizada');
           } else {
-            await addDebt(payload);
+            const creada = await addDebt(payload);
+            idDeuda = creada.id;
             haptic(16);
             toast(meDeben ? 'Anotado · todavía no es un ingreso' : 'Deuda anotada · todavía no es un gasto');
           }
+
+          // La captura se guarda aparte, igual que la de un movimiento.
+          if (idDeuda && draft.shot) {
+            try { await db.putShot(idDeuda, draft.shot); } catch (err) { console.warn('[debt shot]', err); }
+          } else if (idDeuda && draft.removeShot) {
+            try { await db.delShot(idDeuda); } catch (err) { console.warn('[debt shot]', err); }
+          }
+
           api.close();
         } catch (err) {
           saveBtn.disabled = false;
@@ -1539,6 +1620,10 @@ export async function openDebtDetail(input) {
 
   const payments = [...debt.payments]
     .sort((a, b) => String(b.day).localeCompare(String(a.day)) || (b.createdAt || 0) - (a.createdAt || 0));
+
+  const shotDeuda = await db.getShot(debt.id).catch(() => null);
+  let shotUrl = null;
+  if (shotDeuda?.blob) shotUrl = URL.createObjectURL(shotDeuda.blob);
 
   const statusPill = settled
     ? `<span class="pill ok">${meDeben ? 'Cobrada' : 'Pagada'}</span>`
