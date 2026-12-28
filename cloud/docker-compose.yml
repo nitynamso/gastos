@@ -1,11 +1,17 @@
 services:
   api:
     build: .
+    container_name: cuanto_cloud
     restart: unless-stopped
     env_file: .env
     volumes:
       # La base vive fuera del contenedor: el backup nocturno copia este archivo.
       - ./data:/app/data
-    ports:
-      # Solo en localhost: el proxy (nginx/Caddy) pone el HTTPS delante.
-      - "127.0.0.1:8100:8000"
+    networks:
+      # Mismo patrón que el resto de tus proyectos: sin puertos publicados,
+      # el NPM entra por el nombre del contenedor.
+      - npm_network
+
+networks:
+  npm_network:
+    external: true
