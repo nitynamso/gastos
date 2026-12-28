@@ -1,0 +1,11 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # La base vive fuera del contenedor: el backup nocturno copia este archivo.
+      - ./data:/app/data
+    ports:
+      # Solo en localhost: el proxy (nginx/Caddy) pone el HTTPS delante.
+      - "127.0.0.1:8100:8000"
