@@ -249,7 +249,12 @@ export async function render() {
       <section class="sec">
         <div class="sec-head"><span class="sec-title">Tus datos</span></div>
         <div class="settings-group">
-          <button class="set-row" data-act="export-json">
+          <button class="set-row" data-act="open-cloud">
+        <span class="ic">${icon('globe')}</span>
+        <span class="grow"><span class="t">Respaldo en la nube</span><span class="s">Entrar con tu cuenta y subir todo · solo por Wi-Fi</span></span>
+        ${icon('chevron', 'chev')}
+      </button>
+      <button class="set-row" data-act="export-json">
             <span class="ic">${icon('download')}</span>
             <span class="grow"><span class="t">Respaldar todo</span><span class="s">Archivo JSON con movimientos, tasas y ajustes</span></span>
           </button>

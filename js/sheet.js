@@ -8,6 +8,7 @@ import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountTo
 import { appendKey, appendOp, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
 import { evaluate, hasOperator, tokenize, formatExpr } from './lib/calc.js';
 import { waPhone, prettyPhone } from './lib/phone.js';
+import { getSession, cloudLogin, cloudLogout, uploadBackup, downloadBackup, cloudBaseUrl } from './lib/cloud.js';
 import { parseQuickBatch, suggestCategories, lastWord } from './lib/quick.js';
 import { computeFrequent } from './lib/frequent.js';
 import { recognizeText, ocrAvailable } from './lib/ocr.js';
@@ -2747,6 +2748,181 @@ export async function openGoalDetail(goal) {
           refresh();
         } catch (err) {
           toast(err.message || 'No se pudo aportar', 'warn');
+        }
+      });
+    }
+  });
+}
+
+/* ---------- Respaldo en la nube ---------- */
+
+/** Pantalla del respaldo: entrar, subir y recuperar. */
+export async function openCloudSheet() {
+  const sesion = await getSession();
+  const url = cloudBaseUrl(state.settings);
+
+  const cuando = (t) => {
+    if (!t) return 'nunca';
+    const min = Math.round((Date.now() - t) / 60000);
+    if (min < 1) return 'recién';
+    if (min < 60) return `hace ${min} min`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `hace ${h} h`;
+    const d = Math.round(h / 24);
+    return `hace ${d} día${d === 1 ? '' : 's'}`;
+  };
+
+  const entra = `
+      <div class="field">
+        <label class="field-label" for="cl-email">Correo</label>
+        <input class="input" id="cl-email" data-email type="email" autocomplete="username"
+               inputmode="email" placeholder="tu@correo.com" />
+      </div>
+      <div class="field">
+        <label class="field-label" for="cl-pass">Contraseña</label>
+        <input class="input" id="cl-pass" data-pass type="password" autocomplete="current-password" />
+      </div>
+      <p class="dim" style="font-size:11.5px;line-height:1.5;padding:0 2px">
+        Servidor: ${esc(url)}<br>
+        El usuario se crea en el servidor; acá solo entrás con él.
+      </p>`;
+
+  const dentro = `
+      <div class="settings-group">
+        <div class="set-row">
+          <span class="ic">${icon('globe')}</span>
+          <span class="grow">
+            <span class="t">${esc(sesion.email)}</span>
+            <span class="s">Sesión iniciada</span>
+          </span>
+        </div>
+        <div class="set-row">
+          <span class="ic">${icon('check')}</span>
+          <span class="grow">
+            <span class="t">Último respaldo ${esc(cuando(sesion.last))}</span>
+            <span class="s">${esc(url)}</span>
+          </span>
+        </div>
+      </div>
+
+      <button class="link" data-logout style="margin:16px auto 0;display:flex;justify-content:center;color:var(--expense)">
+        Cerrar sesión
+      </button>`;
+
+  const body = sesion.token
+    ? dentro
+    : entra;
+
+  const foot = sesion.token
+    ? `<div class="row" style="gap:8px">
+         <button class="btn grow" data-download>Recuperar</button>
+         <button class="btn btn-primary grow" data-upload>Subir ahora</button>
+       </div>`
+    : `<button class="btn btn-primary btn-block" data-login>Iniciar sesión</button>`;
+
+  openSheet({
+    title: 'Respaldo en la nube',
+    body,
+    foot,
+    onMount(root, api) {
+      const botones = () => root.querySelectorAll('button[data-login],button[data-upload],button[data-download],button[data-logout]');
+
+      root.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-login]')) {
+          const btn = e.target.closest('[data-login]');
+          btn.disabled = true;
+          try {
+            const res = await cloudLogin(
+              state.settings,
+              root.querySelector('[data-email]').value,
+              root.querySelector('[data-pass]').value
+            );
+            haptic(12);
+
+            if (res.tieneRespaldo) {
+              const ok = await confirmSheet({
+                title: '¿Recuperar lo que hay en la nube?',
+                message: `Hay un respaldo del servidor. Reemplaza lo que tengas en este teléfono.`,
+                confirm: 'Recuperar'
+              });
+              if (ok) {
+                const bajado = await downloadBackup(state.settings);
+                if (bajado.data) {
+                  await db.importAll(bajado.data);
+                  toast('Respaldo recuperado');
+                } else {
+                  toast('En el servidor no había nada');
+                }
+              }
+            } else {
+              toast('Sesión iniciada · todavía no hay respaldo en el servidor');
+            }
+
+            api.close();
+            refresh();
+          } catch (err) {
+            btn.disabled = false;
+            toast(err.message || 'No se pudo iniciar sesión', 'warn');
+          }
+          return;
+        }
+
+        if (e.target.closest('[data-upload]')) {
+          const btn = e.target.closest('[data-upload]');
+          btn.disabled = true;
+          try {
+            const res = await uploadBackup(state.settings);
+            haptic(14);
+            toast(`Subido · ${(res.bytes / 1024).toFixed(0)} KB`);
+            api.close();
+            refresh();
+          } catch (err) {
+            btn.disabled = false;
+            toast(err.message || 'No se pudo subir', 'warn');
+          }
+          return;
+        }
+
+        if (e.target.closest('[data-download]')) {
+          const btn = e.target.closest('[data-download]');
+          btn.disabled = true;
+          try {
+            const bajado = await downloadBackup(state.settings);
+            if (!bajado.data) {
+              toast('En el servidor no hay nada guardado');
+              btn.disabled = false;
+              return;
+            }
+
+            const ok = await confirmSheet({
+              title: '¿Reemplazar este teléfono con el respaldo?',
+              message: 'Lo que tengas acá se reemplaza por lo que está en la nube. No se puede deshacer.',
+              confirm: 'Recuperar'
+            });
+            if (!ok) { btn.disabled = false; return; }
+
+            await db.importAll(bajado.data);
+            haptic(16);
+            toast('Respaldo recuperado');
+            api.close();
+            refresh();
+          } catch (err) {
+            btn.disabled = false;
+            toast(err.message || 'No se pudo recuperar', 'warn');
+          }
+          return;
+        }
+
+        if (e.target.closest('[data-logout]')) {
+          const ok = await confirmSheet({
+            title: '¿Cerrar sesión?',
+            message: 'Deja de subir el respaldo. Tus datos siguen en el teléfono y en el servidor.',
+            confirm: 'Cerrar sesión'
+          });
+          if (!ok) return;
+          await cloudLogout();
+          api.close();
+          refresh();
         }
       });
     }

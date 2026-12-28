@@ -12,6 +12,7 @@ import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from
 import { getKey, testConnection, clearKey } from './lib/ai.js';
 import { clearRules } from './lib/learn.js';
 import { checkForUpdate, openDownload } from './lib/update.js';
+import { getSession, uploadBackup, canUploadNow } from './lib/cloud.js';
 import { fmtMoney } from './lib/money.js';
 import { BUILD } from './lib/build.js';
 
@@ -187,6 +188,7 @@ const actions = {
   'new-debt'() { openDebtSheet(); },
 
   'new-goal'() { openGoalSheet(); },
+  'open-cloud'() { openCloudSheet(); },
   async 'open-goal'(el) {
     const goals = await listGoals();
     const g = goals.find((x) => x.id === el.dataset.id);
@@ -355,8 +357,24 @@ window.addEventListener('offline', () => {
   notify('offline');
 });
 
+function cloudUploadSoon(delay = 5000) {
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(async () => {
+    try {
+      const sesion = await getSession();
+      if (!sesion.token) return;
+      if (!canUploadNow()) return;      // solo por Wi-Fi
+      await uploadBackup(state.settings);
+    } catch (err) {
+      console.warn('[cloud]', err);
+    }
+  }, delay);
+}
+let cloudTimer = null;
+
 subscribe((reason) => {
   if (state.ready && view) render();
+  if (['tx', 'debts', 'goals', 'subs', 'settings'].includes(reason)) cloudUploadSoon();
   // Los ajustes y las deudas cambian lo que hay que avisar.
   if (reason === 'debts' || reason === 'settings') syncRemindersSoon();
 });

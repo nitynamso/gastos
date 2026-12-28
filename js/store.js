@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS = {
   customColor: '#22D3EE',
   /** Dónde se publican version.json y el APK (vacío = sin actualizador). */
   updateUrl: BUILD.updateUrl,
+  /** Servidor del respaldo en la nube. Vacío usa el dominio por defecto. */
+  cloudUrl: '',
   tz: 'America/Caracas',
   onboarded: false,
   lastCategoryId: 'c-food',
