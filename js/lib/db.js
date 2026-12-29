@@ -264,6 +264,8 @@ export const db = {
   },
 
   /* --- respaldo --- */
+
+  /* --- respaldo --- */
   async exportAll() {
     // La clave de la IA no se exporta: un respaldo puede terminar compartido.
     const kv = (await this.all('kv')).filter((r) => r.k !== 'aiKey');
@@ -281,13 +283,22 @@ export const db = {
       slots: await this.all('slots'),
       sales: await this.all('sales'),
       goals: await this.all('goals'),
-      rates: await this.all('rates')
+      rates: await this.all('rates'),
+
+      // Las capturas viajan en base64: un respaldo sin fotos no es completo.
+      shots: await (async () => {
+        const lista = await this.all('shots');
+        return Promise.all(lista.map(async (s) => ({
+          ...s,
+          blob: await blobToDataUrl(s.blob)
+        })));
+      })()
     };
   },
 
   async importAll(data) {
     const d = await open();
-    const tx = d.transaction(['tx', 'cats', 'accounts', 'rates', 'kv', 'debts', 'services', 'subs', 'slots', 'sales', 'goals'], 'readwrite');
+    const tx = d.transaction(['tx', 'shots', 'cats', 'accounts', 'rates', 'kv', 'debts', 'services', 'subs', 'slots', 'sales', 'goals'], 'readwrite');
     for (const t of data.transactions || []) tx.objectStore('tx').put(t);
     for (const c of data.categories || []) tx.objectStore('cats').put(c);
     for (const a of data.accounts || []) tx.objectStore('accounts').put(a);
@@ -297,6 +308,14 @@ export const db = {
     for (const x of data.subs || []) tx.objectStore('subs').put(x);
     for (const x of data.slots || []) tx.objectStore('slots').put(x);
     for (const x of data.sales || []) tx.objectStore('sales').put(x);
+    for (const x of data.goals || []) tx.objectStore('goals').put(x);
+
+    for (const s of data.shots || []) {
+      const blob = typeof s.blob === 'string' && s.blob.startsWith('data:')
+        ? dataUrlToBlob(s.blob)
+        : s.blob;
+      if (blob) tx.objectStore('shots').put({ ...s, blob });
+    }
     for (const [k, v] of Object.entries(data.settings || {})) tx.objectStore('kv').put({ k, v });
     await new Promise((res, rej) => {
       tx.oncomplete = res;
@@ -330,4 +349,46 @@ export async function requestPersistence() {
   } catch {
     return { persisted: false, supported: false };
   }
+}
+
+
+/* --- base64 para las capturas (el JSON no guarda Blobs) --- */
+
+/** Blob -> data URL. null si el entorno no lo soporta. */
+async function blobToDataUrl(blob) {
+  if (!blob || typeof blob.size !== 'number') return null;
+
+  // En el navegador se usa FileReader; en Node (pruebas) el arrayBuffer.
+  if (typeof FileReader === 'undefined') {
+    if (typeof blob.arrayBuffer !== 'function') return null;
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return `data:${blob.type || 'application/octet-stream'};base64,${btoa(bin)}`;
+  }
+
+  return new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(typeof r.result === 'string' ? r.result : null);
+    r.onerror = () => resolve(null);
+    r.readAsDataURL(blob);
+  });
+}
+
+/** data URL -> Blob (sin async: se puede usar dentro de una transacción). */
+function dataUrlToBlob(dataUrl) {
+  const [head, b64 = ''] = String(dataUrl).split(',');
+  const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/webp';
+
+  if (head.includes('base64')) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  const bin = decodeURIComponent(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
 }

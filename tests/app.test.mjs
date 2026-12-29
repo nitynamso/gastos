@@ -798,6 +798,38 @@ test('una deuda guarda su captura, igual que un movimiento', async () => {
   assert.ok(!(await db.getShot(d.id)), 'se puede quitar');
 });
 
+test('el respaldo lleva las fotos y las metas', async () => {
+  const d = await store.addDebt({ what: 'Préstamo con captura', amountCents: 50000, dir: 'owed', currency: 'VES' });
+  const bytes = new Uint8Array([1, 2, 3, 4, 255, 254]);
+  const foto = new Blob([bytes], { type: 'image/webp' });
+  await db.putShot(d.id, foto);
+
+  const meta = await store.addGoal({ name: 'Respaldo con metas', targetCents: 100000, currency: 'VES' });
+  await store.addToGoal(meta.id, { amountCents: 25000 });
+
+  const exportado = await db.exportAll();
+
+  assert.ok(Array.isArray(exportado.shots) && exportado.shots.length > 0, 'las capturas van en el respaldo');
+  const guardada = exportado.shots.find((s) => s.txId === d.id);
+  assert.ok(guardada, 'la captura de la deuda está');
+  assert.ok(typeof guardada.blob === 'string' && guardada.blob.startsWith('data:'), 'va en base64');
+
+  assert.ok(exportado.goals.some((g) => g.id === meta.id), 'las metas también');
+
+  // Importar en una base limpia devuelve la foto como Blob y la meta con su aporte.
+  await db.wipe();
+  await db.importAll(exportado);
+
+  const vuelta = await db.getShot(d.id);
+  assert.ok(vuelta?.blob instanceof Blob, 'la foto vuelve como Blob');
+  assert.equal(vuelta.blob.size, foto.size, 'con los mismos bytes');
+
+  const metas = await store.listGoals();
+  const metaVuelta = metas.find((g) => g.id === meta.id);
+  assert.ok(metaVuelta, 'la meta vuelve');
+  assert.equal(store.goalSavedCents(metaVuelta), 25000);
+});
+
 /* ---------- Actualizador ---------- */
 
 test('compara versiones para saber si hay actualización', async () => {
