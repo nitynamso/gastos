@@ -54,6 +54,23 @@ let queued = false;
 
 /* ---------- Shell ---------- */
 
+/**
+ * El botón + es contextual: registra lo que corresponde a la pantalla abierta.
+ * En Deudas anota una deuda (o "me deben" si estás mirando ese lado); en
+ * Servicios abre un servicio nuevo; en el resto, un movimiento.
+ */
+function openAddForTab() {
+  if (state.tab === 'debts') {
+    openDebtSheet({ dir: state.settings.debtsView === 'owed' ? 'owed' : 'owe' });
+    return;
+  }
+  if (state.tab === 'services' && BUILD.services) {
+    openServiceSheet();
+    return;
+  }
+  openTxSheet({ kind: 'expense' });
+}
+
 function shell() {
   app.innerHTML = `
     <main id="view" class="view"></main>
@@ -77,7 +94,7 @@ function shell() {
     const btn = e.target.closest('[data-tab]');
     if (!btn) return;
     const id = btn.dataset.tab;
-    if (id === 'add') { openTxSheet({ kind: 'expense' }); return; }
+    if (id === 'add') { openAddForTab(); return; }
     if (id === state.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     go(id);
   });
@@ -93,6 +110,17 @@ function syncTabbar() {
   app.querySelectorAll('.tab').forEach((b) => {
     b.setAttribute('aria-selected', String(b.dataset.tab === state.tab));
   });
+
+  // El + cambia de nombre según la pantalla: se dice lo que va a hacer.
+  const fab = app.querySelector('.fab');
+  if (fab) {
+    const que = state.tab === 'debts'
+      ? (state.settings.debtsView === 'owed' ? 'Anotar que me deben' : 'Anotar una deuda')
+      : state.tab === 'services' && BUILD.services
+        ? 'Nuevo servicio'
+        : 'Registrar movimiento';
+    fab.setAttribute('aria-label', que);
+  }
 
   // La barra de arriba marca el borde cuando el contenido pasa por debajo.
   const bar = app.querySelector('.topbar');
@@ -180,7 +208,8 @@ async function ventasParaAviso() {
 
 const actions = {
   go(el) { go(el.dataset.tab); },
-  'open-add'() { openTxSheet({ kind: 'expense' }); },
+  // El botón + hace lo que corresponde a la pantalla donde estás.
+  'open-add'() { openAddForTab(); },
   async 'open-tx'(el) {
     const tx = await db.get('tx', el.dataset.id);
     if (tx) openTxDetail(tx);
