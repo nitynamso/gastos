@@ -6,7 +6,7 @@ import { loadLocal, refresh as refreshRates, subscribe as subscribeRates } from 
 import { syncAllReminders, onReminderTap, REMINDER_TIME } from './lib/reminders.js';
 import { weeklyMessage } from './lib/weekly.js';
 import { todayKey, startOfWeek } from './lib/dates.js';
-import { openTxSheet, openTxDetail, openRateSheet, openDebtSheet, openDebtDetail, openServiceSheet, openSubSheet, openSlotSheet, openGoalSheet, openGoalDetail } from './sheet.js';
+import { openTxSheet, openTxDetail, openRateSheet, openDebtSheet, openDebtDetail, openServiceSheet, openSubSheet, openSlotSheet, openGoalSheet, openGoalDetail, openCloudSheet } from './sheet.js';
 import { db } from './lib/db.js';
 import { toast, icon, delegate, closeTopSheet, hasSheetOpen, confirmSheet } from './ui.js';
 import { getKey, testConnection, clearKey } from './lib/ai.js';
