@@ -2782,6 +2782,11 @@ export async function openCloudSheet() {
         <label class="field-label" for="cl-pass">Contraseña</label>
         <input class="input" id="cl-pass" data-pass type="password" autocomplete="current-password" />
       </div>
+      <div class="field">
+        <label class="field-label" for="cl-code">Código de invitación (para crear cuenta)</label>
+        <input class="input" id="cl-code" data-code autocomplete="off" spellcheck="false"
+               placeholder="Te lo da quien te pasó la app" />
+      </div>
       <p class="dim" style="font-size:11.5px;line-height:1.5;padding:0 2px">
         ${esc(url)}<br>
         Si es tu primera vez, tocá <b>Crear cuenta</b>: se hace acá mismo.
@@ -2838,7 +2843,8 @@ export async function openCloudSheet() {
             await cloudRegister(
               state.settings,
               root.querySelector('[data-email]').value,
-              root.querySelector('[data-pass]').value
+              root.querySelector('[data-pass]').value,
+              root.querySelector('[data-code]').value
             );
             haptic(12);
             toast('Cuenta creada · ya estás conectado');

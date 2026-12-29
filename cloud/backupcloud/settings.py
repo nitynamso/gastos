@@ -71,8 +71,12 @@ else:
         }
     }
 
-# El respaldo más grande que se acepta (bytes). Un respaldo real pesa pocos KB.
-BACKUP_MAX_BYTES = int(os.environ.get('BACKUP_MAX_BYTES', 10 * 1024 * 1024))
+# El respaldo más grande que se acepta (bytes).
+BACKUP_MAX_BYTES = int(os.environ.get('BACKUP_MAX_BYTES', 100 * 1024 * 1024))
+
+# Código de invitación para crear cuenta desde la app. Si queda vacío, el
+# registro está cerrado: nadie puede crearse una cuenta.
+REGISTER_CODE = os.environ.get('REGISTER_CODE', '')
 DATA_UPLOAD_MAX_MEMORY_SIZE = BACKUP_MAX_BYTES + 1024
 
 LANGUAGE_CODE = 'es'

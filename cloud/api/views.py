@@ -67,6 +67,19 @@ def register(request):
     """Crea la cuenta desde la app y devuelve el token, ya adentro."""
     from django.contrib.auth.models import User
 
+    # Registro con invitación: sin código válido no se crea nadie.
+    if not settings.REGISTER_CODE:
+        return Response(
+            {'error': 'el registro está cerrado'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    if (request.data.get('code') or '').strip() != settings.REGISTER_CODE:
+        return Response(
+            {'error': 'código de invitación incorrecto'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     email = (request.data.get('email') or '').strip().lower()
     password = request.data.get('password') or ''
 
