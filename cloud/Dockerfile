@@ -13,5 +13,5 @@ RUN mkdir -p /app/data
 
 EXPOSE 8000
 
-# Migra al arrancar: así un deploy nuevo no necesita pasos manuales.
-CMD ["sh", "-c", "python manage.py migrate --noinput && gunicorn backupcloud.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 60"]
+# Migra y junta estáticos al arrancar: así un deploy nuevo no necesita pasos manuales.
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && gunicorn backupcloud.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 60"]
