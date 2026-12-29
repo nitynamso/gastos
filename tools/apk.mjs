@@ -513,7 +513,9 @@ function main () {
     channel: PERSONAL ? 'personal' : 'publico',
     version,
     versionCode: versionCode(v),
-    apk: finalName,
+    // El alias estable: el version.json apunta a Cuanto.apk y así nunca queda
+  // un enlace 404 cuando el nombre con versión no se subió.
+  apk: 'Cuanto.apk',
     size,
     sha256: hash,
     minSdk: Number((readFileSync(CONFIG, 'utf8').match(/android-minSdkVersion"\s+value="(\d+)"/) || [])[1]) || null,

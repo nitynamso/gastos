@@ -2773,6 +2773,11 @@ export async function openCloudSheet() {
   };
 
   const entra = `
+      <div class="seg accent" data-cloud-mode role="tablist" aria-label="Entrar o crear cuenta" style="margin:2px 0 14px">
+        <button role="tab" data-mode="login" aria-selected="true">Entrar</button>
+        <button role="tab" data-mode="register" aria-selected="false">Crear cuenta</button>
+      </div>
+
       <div class="field">
         <label class="field-label" for="cl-email">Correo</label>
         <input class="input" id="cl-email" data-email type="email" autocomplete="username"
@@ -2782,14 +2787,13 @@ export async function openCloudSheet() {
         <label class="field-label" for="cl-pass">Contraseña</label>
         <input class="input" id="cl-pass" data-pass type="password" autocomplete="current-password" />
       </div>
-      <div class="field">
-        <label class="field-label" for="cl-code">Código de invitación (para crear cuenta)</label>
+      <div class="field" data-code-field hidden>
+        <label class="field-label" for="cl-code">Código de invitación</label>
         <input class="input" id="cl-code" data-code autocomplete="off" spellcheck="false"
                placeholder="Te lo da quien te pasó la app" />
       </div>
       <p class="dim" style="font-size:11.5px;line-height:1.5;padding:0 2px">
-        ${esc(url)}<br>
-        Si es tu primera vez, tocá <b>Crear cuenta</b>: se hace acá mismo.
+        ${esc(url)}
       </p>`;
 
   const dentro = `
@@ -2823,10 +2827,7 @@ export async function openCloudSheet() {
          <button class="btn grow" data-download>Recuperar</button>
          <button class="btn btn-primary grow" data-upload>Subir ahora</button>
        </div>`
-    : `<div class="row" style="gap:8px">
-         <button class="btn grow" data-register>Crear cuenta</button>
-         <button class="btn btn-primary grow" data-login>Iniciar sesión</button>
-       </div>`;
+    : `<button class="btn btn-primary btn-block" data-submit>Entrar</button>`;
 
   openSheet({
     title: 'Respaldo en la nube',
@@ -2835,24 +2836,75 @@ export async function openCloudSheet() {
     onMount(root, api) {
       const botones = () => root.querySelectorAll('button[data-login],button[data-upload],button[data-download],button[data-logout]');
 
+      let modo = 'login';
+
+      const pintarModo = () => {
+        root.querySelectorAll('[data-mode]').forEach((b) => {
+          b.setAttribute('aria-selected', String(b.dataset.mode === modo));
+        });
+        const campo = root.querySelector('[data-code-field]');
+        if (campo) campo.hidden = modo !== 'register';
+        const txt = root.querySelector('[data-submit]');
+        if (txt) txt.textContent = modo === 'register' ? 'Crear cuenta' : 'Entrar';
+      };
+
       root.addEventListener('click', async (e) => {
-        if (e.target.closest('[data-register]')) {
-          const btn = e.target.closest('[data-register]');
+        const modoBtn = e.target.closest('[data-mode]');
+        if (modoBtn) {
+          modo = modoBtn.dataset.mode;
+          pintarModo();
+          return;
+        }
+
+        if (e.target.closest('[data-submit]')) {
+          const btn = e.target.closest('[data-submit]');
           btn.disabled = true;
+
           try {
-            await cloudRegister(
+            if (modo === 'register') {
+              await cloudRegister(
+                state.settings,
+                root.querySelector('[data-email]').value,
+                root.querySelector('[data-pass]').value,
+                root.querySelector('[data-code]').value
+              );
+              haptic(12);
+              toast('Cuenta creada · ya estás conectado');
+              api.close();
+              refresh();
+              return;
+            }
+
+            // --- entrar ---
+            const res = await cloudLogin(
               state.settings,
               root.querySelector('[data-email]').value,
-              root.querySelector('[data-pass]').value,
-              root.querySelector('[data-code]').value
+              root.querySelector('[data-pass]').value
             );
             haptic(12);
-            toast('Cuenta creada · ya estás conectado');
+
+            if (res.tieneRespaldo) {
+              const ok = await confirmSheet({
+                title: '¿Recuperar lo que hay en la nube?',
+                message: 'Hay un respaldo del servidor. Reemplaza lo que tengas en este teléfono.',
+                confirm: 'Recuperar'
+              });
+              if (ok) {
+                const bajado = await downloadBackup(state.settings);
+                if (bajado.data) {
+                  await db.importAll(bajado.data);
+                  toast('Respaldo recuperado');
+                }
+              }
+            } else {
+              toast('Sesión iniciada · todavía no hay respaldo en el servidor');
+            }
+
             api.close();
             refresh();
           } catch (err) {
             btn.disabled = false;
-            toast(err.message || 'No se pudo crear la cuenta', 'warn');
+            toast(err.message || (modo === 'register' ? 'No se pudo crear la cuenta' : 'No se pudo iniciar sesión'), 'warn');
           }
           return;
         }
