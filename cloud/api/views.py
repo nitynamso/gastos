@@ -60,6 +60,37 @@ def login(request):
     })
 
 
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def register(request):
+    """Crea la cuenta desde la app y devuelve el token, ya adentro."""
+    from django.contrib.auth.models import User
+
+    email = (request.data.get('email') or '').strip().lower()
+    password = request.data.get('password') or ''
+
+    if not email or '@' not in email or '.' not in email.split('@')[-1]:
+        return Response({'error': 'poné un correo válido'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if len(password) < 8:
+        return Response(
+            {'error': 'la contraseña tiene que tener al menos 8 caracteres'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if User.objects.filter(username=email).exists():
+        return Response({'error': 'ya existe una cuenta con ese correo'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = User.objects.create_user(username=email, email=email, password=password)
+    token, _ = Token.objects.get_or_create(user=user)
+
+    return Response(
+        {'token': token.key, 'email': email, 'updatedAt': None, 'bytes': 0},
+        status=status.HTTP_201_CREATED,
+    )
+
+
 @api_view(['GET', 'PUT'])
 def backup(request):
     """GET trae el respaldo; PUT lo reemplaza completo."""

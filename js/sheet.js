@@ -8,7 +8,7 @@ import { fmtUsd, fmtVes, fmtRate, fmtRateInput, fmtMoney, convert, parseAmountTo
 import { appendKey, appendOp, formatRaw, rawToCents, centsToRaw } from './lib/input.js';
 import { evaluate, hasOperator, tokenize, formatExpr } from './lib/calc.js';
 import { waPhone, prettyPhone } from './lib/phone.js';
-import { getSession, cloudLogin, cloudLogout, uploadBackup, downloadBackup, cloudBaseUrl } from './lib/cloud.js';
+import { getSession, cloudLogin, cloudRegister, cloudLogout, uploadBackup, downloadBackup, cloudBaseUrl } from './lib/cloud.js';
 import { parseQuickBatch, suggestCategories, lastWord } from './lib/quick.js';
 import { computeFrequent } from './lib/frequent.js';
 import { recognizeText, ocrAvailable } from './lib/ocr.js';
@@ -2783,8 +2783,8 @@ export async function openCloudSheet() {
         <input class="input" id="cl-pass" data-pass type="password" autocomplete="current-password" />
       </div>
       <p class="dim" style="font-size:11.5px;line-height:1.5;padding:0 2px">
-        Servidor: ${esc(url)}<br>
-        El usuario se crea en el servidor; acá solo entrás con él.
+        ${esc(url)}<br>
+        Si es tu primera vez, tocá <b>Crear cuenta</b>: se hace acá mismo.
       </p>`;
 
   const dentro = `
@@ -2818,7 +2818,10 @@ export async function openCloudSheet() {
          <button class="btn grow" data-download>Recuperar</button>
          <button class="btn btn-primary grow" data-upload>Subir ahora</button>
        </div>`
-    : `<button class="btn btn-primary btn-block" data-login>Iniciar sesión</button>`;
+    : `<div class="row" style="gap:8px">
+         <button class="btn grow" data-register>Crear cuenta</button>
+         <button class="btn btn-primary grow" data-login>Iniciar sesión</button>
+       </div>`;
 
   openSheet({
     title: 'Respaldo en la nube',
@@ -2828,6 +2831,26 @@ export async function openCloudSheet() {
       const botones = () => root.querySelectorAll('button[data-login],button[data-upload],button[data-download],button[data-logout]');
 
       root.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-register]')) {
+          const btn = e.target.closest('[data-register]');
+          btn.disabled = true;
+          try {
+            await cloudRegister(
+              state.settings,
+              root.querySelector('[data-email]').value,
+              root.querySelector('[data-pass]').value
+            );
+            haptic(12);
+            toast('Cuenta creada · ya estás conectado');
+            api.close();
+            refresh();
+          } catch (err) {
+            btn.disabled = false;
+            toast(err.message || 'No se pudo crear la cuenta', 'warn');
+          }
+          return;
+        }
+
         if (e.target.closest('[data-login]')) {
           const btn = e.target.closest('[data-login]');
           btn.disabled = true;

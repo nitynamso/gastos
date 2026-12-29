@@ -83,6 +83,27 @@ export async function cloudLogin(settings, email, password) {
   };
 }
 
+/**
+ * Crea la cuenta desde la app y entra directo.
+ * El servidor valida el correo y que la clave tenga 8 caracteres o más.
+ */
+export async function cloudRegister(settings, email, password) {
+  const entrada = String(email || '').trim().toLowerCase();
+  if (!entrada || !entrada.includes('@')) throw new Error('Poné un correo válido');
+  if (String(password || '').length < 8) throw new Error('La contraseña tiene que tener al menos 8 caracteres');
+
+  const res = await api(cloudBaseUrl(settings), '/api/register', {
+    method: 'POST',
+    body: { email: entrada, password }
+  });
+
+  await db.setKV(K_TOKEN, res.token);
+  await db.setKV(K_EMAIL, res.email || entrada);
+  await db.setKV(K_LAST, 0);
+
+  return { token: res.token, email: res.email || entrada };
+}
+
 export async function cloudLogout() {
   await db.setKV(K_TOKEN, '');
   await db.setKV(K_EMAIL, '');
